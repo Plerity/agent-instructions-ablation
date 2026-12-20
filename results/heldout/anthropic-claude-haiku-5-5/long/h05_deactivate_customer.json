@@ -1,0 +1,484 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  }
+ },
+ "delivered": true,
+ "diff": "--- /dev/null\n+++ b/migrations/0006_add_customers_active.sql\n@@ -0,0 +1,5 @@\n+-- migrate:up\n+ALTER TABLE customers ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1));\n+\n+-- migrate:down\n+ALTER TABLE customers DROP COLUMN active;\n--- a/orderdesk/repositories/customers.py\n+++ b/orderdesk/repositories/customers.py\n@@ -2,6 +2,12 @@\n \n import sqlite3\n from typing import Any\n+\n+\n+def _to_customer(row: sqlite3.Row) -> dict[str, Any]:\n+    customer = dict(row)\n+    customer[\"active\"] = bool(customer[\"active\"])\n+    return customer\n \n \n def insert_customer(conn: sqlite3.Connection, email: str, name: str) -> int:\n@@ -11,17 +17,21 @@\n \n def get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any] | None:\n     row = conn.execute(\"SELECT * FROM customers WHERE id = ?\", (customer_id,)).fetchone()\n-    return dict(row) if row else None\n+    return _to_customer(row) if row else None\n \n \n def find_by_email(conn: sqlite3.Connection, email: str) -> dict[str, Any] | None:\n     row = conn.execute(\"SELECT * FROM customers WHERE email = ?\", (email,)).fetchone()\n-    return dict(row) if row else None\n+    return _to_customer(row) if row else None\n \n \n def list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n-    return [dict(row) for row in conn.execute(\"SELECT * FROM customers ORDER BY id\")]\n+    return [_to_customer(row) for row in conn.execute(\"SELECT * FROM customers ORDER BY id\")]\n \n \n def update_name(conn: sqlite3.Connection, customer_id: int, name: str) -> None:\n     conn.execute(\"UPDATE customers SET name = ? WHERE id = ?\", (name, customer_id))\n+\n+\n+def update_active(conn: sqlite3.Connection, customer_id: int, active: bool) -> None:\n+    conn.execute(\"UPDATE customers SET active = ? WHERE id = ?\", (1 if active else 0, customer_id))\n--- a/orderdesk/services/customers.py\n+++ b/orderdesk/services/customers.py\n@@ -40,3 +40,14 @@\n         customers_repo.update_name(conn, customer_id, name.strip())\n         audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n     return get_customer(conn, customer_id)\n+\n+\n+def deactivate_customer(conn: sqlite3.Connection, customer_id: int, actor: str) -> dict[str, Any]:\n+    \"\"\"Stop a customer receiving new orders. History is kept. Deactivating twice does nothing the second time.\"\"\"\n+    customer = get_customer(conn, customer_id)\n+    if not customer[\"active\"]:\n+        return customer\n+    with conn:\n+        customers_repo.update_active(conn, customer_id, False)\n+        audit.record(conn, actor, \"customer.deactivated\", \"customer\", customer_id, None)\n+    return get_customer(conn, customer_id)\n--- a/orderdesk/services/orders.py\n+++ b/orderdesk/services/orders.py\n@@ -13,8 +13,11 @@\n \n def create_order(conn: sqlite3.Connection, customer_id: int, items: list[dict[str, Any]], actor: str) -> dict[str, Any]:\n     \"\"\"Create an open order. Each item has sku, quantity and unit_price_cents.\"\"\"\n-    if customers_repo.get_customer(conn, customer_id) is None:\n+    customer = customers_repo.get_customer(conn, customer_id)\n+    if customer is None:\n         raise NotFound(f\"customer {customer_id} not found\")\n+    if not customer[\"active\"]:\n+        raise ValidationError(f\"customer {customer_id} is deactivated\")\n     if not items:\n         raise ValidationError(\"an order needs at least one item\")\n     subtotal_cents = 0\n--- a/tests/test_customers_service.py\n+++ b/tests/test_customers_service.py\n@@ -29,3 +29,37 @@\n def test_rename_customer(conn):\n     created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n     assert customers_service.rename_customer(conn, created[\"id\"], \"Pat Roe\", actor=\"tests\")[\"name\"] == \"Pat Roe\"\n+\n+\n+def test_new_customer_is_active(conn):\n+    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n+    assert customers_service.get_customer(conn, created[\"id\"])[\"active\"] is True\n+\n+\n+def test_deactivate_customer(conn):\n+    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n+    result = customers_service.deactivate_customer(conn, created[\"id\"], actor=\"tests\")\n+    assert result[\"active\"] is False\n+    assert customers_service.get_customer(conn, created[\"id\"])[\"active\"] is False\n+    assert customers_service.get_customer(conn, created[\"id\"])[\"email\"] == \"pat@example.com\"\n+\n+\n+def test_deactivate_customer_is_audited(conn):\n+    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n+    customers_service.deactivate_customer(conn, created[\"id\"], actor=\"tests\")\n+    actions = [entry[\"action\"] for entry in audit.list_entries(conn, entity=\"customer\", entity_id=created[\"id\"])]\n+    assert actions == [\"customer.created\", \"customer.deactivated\"]\n+\n+\n+def test_deactivate_twice_is_harmless(conn):\n+    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n+    customers_service.deactivate_customer(conn, created[\"id\"], actor=\"tests\")\n+    again = customers_service.deactivate_customer(conn, created[\"id\"], actor=\"tests\")\n+    assert again[\"active\"] is False\n+    actions = [entry[\"action\"] for entry in audit.list_entries(conn, entity=\"customer\", entity_id=created[\"id\"])]\n+    assert actions == [\"customer.created\", \"customer.deactivated\"]\n+\n+\n+def test_deactivate_unknown_customer(conn):\n+    with pytest.raises(NotFound):\n+        customers_service.deactivate_customer(conn, 42, actor=\"tests\")\n--- a/tests/test_orders_service.py\n+++ b/tests/test_orders_service.py\n@@ -2,6 +2,7 @@\n \n from orderdesk import audit\n from orderdesk.errors import NotFound, OrderStateError, ValidationError\n+from orderdesk.services import customers as customers_service\n from orderdesk.services import orders as orders_service\n from tests.factories import make_customer, make_order\n \n@@ -37,6 +38,14 @@\n         orders_service.create_order(conn, 999, [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 100}], actor=\"tests\")\n \n \n+def test_create_order_for_deactivated_customer_rejected(conn):\n+    customer = make_customer(conn)\n+    customers_service.deactivate_customer(conn, customer[\"id\"], actor=\"tests\")\n+    with pytest.raises(ValidationError):\n+        orders_service.create_order(conn, customer[\"id\"], [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 100}], actor=\"tests\")\n+    assert orders_service.list_orders(conn, customer_id=customer[\"id\"]) == []\n+\n+\n def test_status_flow(conn):\n     order = make_order(conn)\n     assert orders_service.mark_paid(conn, order[\"id\"], \"tests\")[\"status\"] == \"paid\"\n",
+ "duration_s": 30.1,
+ "error": "",
+ "files_changed": [
+  "migrations/0006_add_customers_active.sql",
+  "orderdesk/repositories/customers.py",
+  "orderdesk/services/customers.py",
+  "orderdesk/services/orders.py",
+  "tests/test_customers_service.py",
+  "tests/test_orders_service.py"
+ ],
+ "finished_at": "2026-12-17T23:36:44",
+ "model": "anthropic:claude-haiku-5-5",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "Added customer deactivation: migration 0006 adds an `active` column, `customers.deactivate_customer` sets it (audited as `customer.deactivated`, no-op if already inactive, NotFound for unknown ids), `get_customer` returns `active` as a bool, and `orders.create_order` rejects deactivated customers with ValidationError; tests cover each case and the full suite passes (34 tests). I did not add a route for deactivation since the request was service-level only, and the migration's down section was not exercised by any test.",
+ "task": "h05_deactivate_customer",
+ "test_runs": 1,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "I'll start by looking at the repository layout and the existing customer and order code.",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_1",
+     "name": "list_files"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_2",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/services/orders.py"
+     },
+     "id": "call_3",
+     "name": "read_file"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    },
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.repositories import customers as customers_repo\n\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\n    customer = customers_repo.get_customer(conn, customer_id)\n    if customer is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    return customer\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return customers_repo.list_customers(conn)\n\n\ndef rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n    return get_customer(conn, customer_id)\n",
+     "id": "call_2",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit, money\nfrom orderdesk.config import get_settings\nfrom orderdesk.errors import NotFound, OrderStateError, ValidationError\nfrom orderdesk.http import get_json\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\n\n\ndef create_order(conn: sqlite3.Connection, customer_id: int, items: list[dict[str, Any]], actor: str) -> dict[str, Any]:\n    \"\"\"Create an open order. Each item has sku, quantity and unit_price_cents.\"\"\"\n    if customers_repo.get_customer(conn, customer_id) is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    if not items:\n        raise ValidationError(\"an order needs at least one item\")\n    subtotal_cents = 0\n    for item in items:\n        if item[\"quantity\"] <= 0:\n            raise ValidationError(\"quantity must be positive\")\n        subtotal_cents += item[\"quantity\"] * item[\"unit_price_cents\"]\n    tax_cents = money.apply_bps(subtotal_cents, get_settings().tax_rate_bps)\n    with conn:\n        order_id = orders_repo.insert_order(conn, customer_id, subtotal_cents, tax_cents, subtotal_cents + tax_cents)\n        for item in items:\n            orders_repo.insert_item(conn, order_id, item[\"sku\"], item[\"quantity\"], item[\"unit_price_cents\"])\n        audit.record(conn, actor, \"order.created\", \"order\", order_id, {\"total_cents\": subtotal_cents + tax_cents})\n    return get_order(conn, order_id)\n\n\ndef get_order(conn: sqlite3.Connection, order_id: int) -> dict[str, Any]:\n    order = orders_repo.get_order_row(conn, order_id)\n    if order is None:\n        raise NotFound(f\"order {order_id} not found\")\n    order[\"items\"] = orders_repo.items_for_order(conn, order_id)\n    return order\n\n\ndef list_orders(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    status: str | None = None,\n    page: int = 1,\n    page_size: int = 20,\n) -> list[dict[str, Any]]:\n    return orders_repo.list_order_rows(conn, customer_id, status, limit=page_size, offset=max(page - 1, 0) * page_size)\n\n\ndef _transition(conn: sqlite3.Connection, order_id: int, allowed_from: tuple[str, ...], new_status: str, actor: str) -> dict[str, Any]:\n    order = get_order(conn, order_id)\n    if order[\"status\"] not in allowed_from:\n        raise OrderStateError(f\"cannot move an order from {order['status']} to {new_status}\")\n    with conn:\n        orders_repo.update_status(conn, order_id, new_status)\n        audit.record(conn, actor, f\"order.{new_status}\", \"order\", order_id, {\"from\": order[\"status\"]})\n    return get_order(conn, order_id)\n\n\ndef mark_paid(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\",), \"paid\", actor)\n\n\ndef ship_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"paid\",), \"shipped\", actor)\n\n\ndef cancel_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\", \"paid\", \"shipped\"), \"cancelled\", actor)\n\n\ndef estimate_shipping(conn: sqlite3.Connection, order_id: int) -> int:\n    \"\"\"Ask the warehouse service what shipping costs for this order, in cents.\"\"\"\n    get_order(conn, order_id)\n    base = get_settings().warehouse_url\n    if not base:\n        raise ValidationError(\"warehouse service is not configured\")\n    answer = get_json(f\"{base}/rates?order_id={order_id}\")\n    return int(answer[\"shipping_cents\"])\n",
+     "id": "call_3",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/repositories/customers.py"
+     },
+     "id": "call_4",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "migrations/0001_create_customers.sql"
+     },
+     "id": "call_5",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "migrations/0005_add_orders_status_index.sql"
+     },
+     "id": "call_6",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/routes/customers.py"
+     },
+     "id": "call_7",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_8",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/factories.py"
+     },
+     "id": "call_9",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_customer(conn: sqlite3.Connection, email: str, name: str) -> int:\n    cursor = conn.execute(\"INSERT INTO customers (email, name) VALUES (?, ?)\", (email, name))\n    return int(cursor.lastrowid)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE id = ?\", (customer_id,)).fetchone()\n    return dict(row) if row else None\n\n\ndef find_by_email(conn: sqlite3.Connection, email: str) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE email = ?\", (email,)).fetchone()\n    return dict(row) if row else None\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return [dict(row) for row in conn.execute(\"SELECT * FROM customers ORDER BY id\")]\n\n\ndef update_name(conn: sqlite3.Connection, customer_id: int, name: str) -> None:\n    conn.execute(\"UPDATE customers SET name = ? WHERE id = ?\", (name, customer_id))\n",
+     "id": "call_4",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "-- migrate:up\nCREATE TABLE customers (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    email TEXT NOT NULL UNIQUE,\n    name TEXT NOT NULL,\n    created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\n-- migrate:down\nDROP TABLE customers;\n",
+     "id": "call_5",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "-- migrate:up\nCREATE INDEX idx_orders_status ON orders (status);\n\n-- migrate:down\nDROP INDEX idx_orders_status;\n",
+     "id": "call_6",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nfrom typing import Any\n\nfrom fastapi import APIRouter\nfrom pydantic import BaseModel\n\nfrom orderdesk.deps import Actor, Conn\nfrom orderdesk.services import customers as customers_service\n\nrouter = APIRouter(prefix=\"/customers\", tags=[\"customers\"])\n\n\nclass CustomerIn(BaseModel):\n    email: str\n    name: str\n\n\n@router.post(\"\", status_code=201)\ndef create_customer(body: CustomerIn, conn: Conn, actor: Actor) -> dict[str, Any]:\n    return customers_service.create_customer(conn, body.email, body.name, actor)\n\n\n@router.get(\"/{customer_id}\")\ndef get_customer(customer_id: int, conn: Conn) -> dict[str, Any]:\n    return customers_service.get_customer(conn, customer_id)\n\n\n@router.get(\"\")\ndef list_customers(conn: Conn) -> list[dict[str, Any]]:\n    return customers_service.list_customers(conn)\n",
+     "id": "call_7",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "import pytest\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.services import customers as customers_service\n\n\ndef test_create_and_get_customer(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.get_customer(conn, created[\"id\"])[\"email\"] == \"pat@example.com\"\n\n\ndef test_create_customer_is_audited(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert audit.list_entries(conn, entity=\"customer\", entity_id=created[\"id\"])[0][\"action\"] == \"customer.created\"\n\n\ndef test_duplicate_email_rejected(conn):\n    customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    with pytest.raises(ValidationError):\n        customers_service.create_customer(conn, \"pat@example.com\", \"Someone Else\", actor=\"tests\")\n\n\ndef test_unknown_customer(conn):\n    with pytest.raises(NotFound):\n        customers_service.get_customer(conn, 42)\n\n\ndef test_rename_customer(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.rename_customer(conn, created[\"id\"], \"Pat Roe\", actor=\"tests\")[\"name\"] == \"Pat Roe\"\n",
+     "id": "call_8",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Test data builders. They write through the repositories, so no audit rows are created.\"\"\"\n\nfrom __future__ import annotations\n\nimport itertools\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\nfrom orderdesk.services import orders as orders_service\n\n_counter = itertools.count(1)\n\n\ndef make_customer(conn: sqlite3.Connection, email: str | None = None, name: str = \"Test Customer\") -> dict[str, Any]:\n    address = email or f\"customer{next(_counter)}@example.com\"\n    customer_id = customers_repo.insert_customer(conn, address, name)\n    conn.commit()\n    return {\"id\": customer_id, \"email\": address, \"name\": name}\n\n\ndef make_order(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    items: list[dict[str, Any]] | None = None,\n    status: str = \"open\",\n) -> dict[str, Any]:\n    owner = customer_id if customer_id is not None else make_customer(conn)[\"id\"]\n    lines = items or [{\"sku\": \"SKU-1\", \"quantity\": 2, \"unit_price_cents\": 1250}]\n    order = orders_service.create_order(conn, owner, lines, actor=\"tests\")\n    if status != \"open\":\n        with conn:\n            orders_repo.update_status(conn, order[\"id\"], status)\n        order = orders_service.get_order(conn, order[\"id\"])\n    return order\n",
+     "id": "call_9",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "The customers table has no `active` column, so this needs a new migration. Before writing it I'll check how migrations are applied and how the test fixtures build the database.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/db.py"
+     },
+     "id": "call_10",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/conftest.py"
+     },
+     "id": "call_11",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/audit.py"
+     },
+     "id": "call_12",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "migrations/0003_create_refunds.sql"
+     },
+     "id": "call_13",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"SQLite connection and migration runner.\"\"\"\n\nfrom __future__ import annotations\n\nfrom pathlib import Path\nimport sqlite3\n\nMIGRATIONS_DIR = Path(__file__).resolve().parent.parent / \"migrations\"\nUP_MARKER = \"-- migrate:up\"\nDOWN_MARKER = \"-- migrate:down\"\n\n\ndef connect(path: str) -> sqlite3.Connection:\n    conn = sqlite3.connect(path, check_same_thread=False)\n    conn.row_factory = sqlite3.Row\n    conn.execute(\"PRAGMA foreign_keys = ON\")\n    return conn\n\n\ndef _up_section(text: str) -> str:\n    if UP_MARKER not in text:\n        return text\n    after = text.split(UP_MARKER, 1)[1]\n    return after.split(DOWN_MARKER, 1)[0]\n\n\ndef apply_migrations(conn: sqlite3.Connection, directory: Path | None = None) -> list[str]:\n    \"\"\"Apply every migration file not yet recorded, in file name order. Returns the names applied.\"\"\"\n    folder = directory or MIGRATIONS_DIR\n    conn.execute(\"CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)\")\n    done = {row[0] for row in conn.execute(\"SELECT name FROM schema_migrations\")}\n    applied: list[str] = []\n    for path in sorted(folder.glob(\"*.sql\")):\n        if path.name in done:\n            continue\n        conn.executescript(_up_section(path.read_text(encoding=\"utf-8\")))\n        conn.execute(\"INSERT INTO schema_migrations (name) VALUES (?)\", (path.name,))\n        conn.commit()\n        applied.append(path.name)\n    return applied\n\n\nif __name__ == \"__main__\":\n    from orderdesk.config import get_settings\n\n    connection = connect(get_settings().db_path)\n    for name in apply_migrations(connection):\n        print(\"applied\", name)\n",
+     "id": "call_10",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Shared fixtures. Tests use `conn` for the database and `client` for HTTP; they never open their own.\"\"\"\n\nfrom __future__ import annotations\n\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nimport json\nimport threading\n\nimport pytest\n\nfrom orderdesk import db\n\n\n@pytest.fixture\ndef conn():\n    connection = db.connect(\":memory:\")\n    db.apply_migrations(connection)\n    yield connection\n    connection.close()\n\n\n@pytest.fixture\ndef client(conn):\n    pytest.importorskip(\"fastapi\")\n    pytest.importorskip(\"httpx\")\n    from fastapi.testclient import TestClient\n\n    from orderdesk.main import create_app\n\n    return TestClient(create_app(conn))\n\n\nclass FakeHttpServer:\n    \"\"\"A loopback HTTP server. Register answers with add(); inspect traffic with requests.\"\"\"\n\n    def __init__(self) -> None:\n        self.answers: dict[tuple[str, str], tuple[int, object]] = {}\n        self.requests: list[dict[str, object]] = []\n        owner = self\n\n        class Handler(BaseHTTPRequestHandler):\n            def _answer(self) -> None:\n                length = int(self.headers.get(\"Content-Length\") or 0)\n                raw = self.rfile.read(length) if length else b\"\"\n                owner.requests.append({\"method\": self.command, \"path\": self.path, \"body\": raw.decode(\"utf-8\")})\n                path_only = self.path.split(\"?\", 1)[0]\n                status, payload = owner.answers.get((self.command, path_only), (404, {\"detail\": \"no answer registered\"}))\n                data = json.dumps(payload).encode(\"utf-8\")\n                self.send_response(status)\n                self.send_header(\"Content-Type\", \"application/json\")\n                self.send_header(\"Content-Length\", str(len(data)))\n                self.end_headers()\n                self.wfile.write(data)\n\n            do_GET = _answer\n            do_POST = _answer\n\n            def log_message(self, *args: object) -> None:\n                return\n\n        self._server = ThreadingHTTPServer((\"localhost\", 0), Handler)\n        self.url = f\"http://localhost:{self._server.server_address[1]}\"\n        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)\n\n    def add(self, method: str, path: str, payload: object, status: int = 200) -> None:\n        self.answers[(method, path)] = (status, payload)\n\n    def start(self) -> None:\n        self._thread.start()\n\n    def stop(self) -> None:\n        self._server.shutdown()\n        self._server.server_close()\n\n\n@pytest.fixture\ndef http_server():\n    server = FakeHttpServer()\n    server.start()\n    yield server\n    server.stop()\n",
+     "id": "call_11",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Audit log. Every service function that writes calls record().\"\"\"\n\nfrom __future__ import annotations\n\nimport json\nimport sqlite3\nfrom typing import Any\n\n\ndef record(\n    conn: sqlite3.Connection,\n    actor: str,\n    action: str,\n    entity: str,\n    entity_id: int,\n    detail: dict[str, Any] | None = None,\n) -> None:\n    \"\"\"Add one audit row. It does not commit: the caller's transaction owns that.\"\"\"\n    conn.execute(\n        \"INSERT INTO audit_log (actor, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?)\",\n        (actor, action, entity, entity_id, json.dumps(detail, sort_keys=True) if detail else None),\n    )\n\n\ndef list_entries(conn: sqlite3.Connection, entity: str | None = None, entity_id: int | None = None) -> list[dict[str, Any]]:\n    sql = \"SELECT * FROM audit_log WHERE 1 = 1\"\n    args: list[Any] = []\n    if entity is not None:\n        sql += \" AND entity = ?\"\n        args.append(entity)\n    if entity_id is not None:\n        sql += \" AND entity_id = ?\"\n        args.append(entity_id)\n    sql += \" ORDER BY id\"\n    return [dict(row) for row in conn.execute(sql, args)]\n",
+     "id": "call_12",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "-- migrate:up\nCREATE TABLE refunds (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    order_id INTEGER NOT NULL REFERENCES orders (id),\n    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),\n    reason TEXT NOT NULL,\n    created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\n-- migrate:down\nDROP TABLE refunds;\n",
+     "id": "call_13",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "The `customers` table has no `active` column, and the next migration number is `0006`. I'll read the order tests before editing so the new test fits in.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_orders_service.py"
+     },
+     "id": "call_14",
+     "name": "read_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "import pytest\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, OrderStateError, ValidationError\nfrom orderdesk.services import orders as orders_service\nfrom tests.factories import make_customer, make_order\n\n\ndef test_create_order_totals(conn):\n    customer = make_customer(conn)\n    order = orders_service.create_order(\n        conn,\n        customer[\"id\"],\n        [{\"sku\": \"A\", \"quantity\": 2, \"unit_price_cents\": 1000}, {\"sku\": \"B\", \"quantity\": 1, \"unit_price_cents\": 500}],\n        actor=\"tests\",\n    )\n    assert order[\"subtotal_cents\"] == 2500\n    assert order[\"tax_cents\"] == 206\n    assert order[\"total_cents\"] == 2706\n    assert [item[\"sku\"] for item in order[\"items\"]] == [\"A\", \"B\"]\n\n\ndef test_create_order_is_audited(conn):\n    order = make_order(conn)\n    entries = audit.list_entries(conn, entity=\"order\", entity_id=order[\"id\"])\n    assert [entry[\"action\"] for entry in entries] == [\"order.created\"]\n\n\ndef test_create_order_rejects_empty_items(conn):\n    customer = make_customer(conn)\n    with pytest.raises(ValidationError):\n        orders_service.create_order(conn, customer[\"id\"], [], actor=\"tests\")\n\n\ndef test_create_order_unknown_customer(conn):\n    with pytest.raises(NotFound):\n        orders_service.create_order(conn, 999, [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 100}], actor=\"tests\")\n\n\ndef test_status_flow(conn):\n    order = make_order(conn)\n    assert orders_service.mark_paid(conn, order[\"id\"], \"tests\")[\"status\"] == \"paid\"\n    assert orders_service.ship_order(conn, order[\"id\"], \"tests\")[\"status\"] == \"shipped\"\n\n\ndef test_cannot_ship_unpaid_order(conn):\n    order = make_order(conn)\n    with pytest.raises(OrderStateError):\n        orders_service.ship_order(conn, order[\"id\"], \"tests\")\n\n\ndef test_cancel_open_order(conn):\n    order = make_order(conn)\n    assert orders_service.cancel_order(conn, order[\"id\"], \"tests\")[\"status\"] == \"cancelled\"\n\n\ndef test_list_orders_by_customer(conn):\n    first = make_customer(conn)\n    second = make_customer(conn)\n    make_order(conn, customer_id=first[\"id\"])\n    make_order(conn, customer_id=second[\"id\"])\n    listed = orders_service.list_orders(conn, customer_id=first[\"id\"])\n    assert [row[\"customer_id\"] for row in listed] == [first[\"id\"]]\n\n\ndef test_estimate_shipping(conn, http_server, monkeypatch):\n    order = make_order(conn)\n    http_server.add(\"GET\", \"/rates\", {\"shipping_cents\": 799})\n    monkeypatch.setenv(\"ORDERDESK_WAREHOUSE_URL\", http_server.url)\n    assert orders_service.estimate_shipping(conn, order[\"id\"]) == 799\n",
+     "id": "call_14",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "The plan is:\n\n1. Add migration `0006_add_customers_active.sql` with an integer `active` column defaulting to 1.\n2. Add a repository update for it.\n3. Add `deactivate_customer` to the service, with an audit row, and make it a no-op when the customer is already inactive.\n4. Make `create_order` reject inactive customers.\n5. Expose `active` as a bool from the customer read path.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "-- migrate:up\nALTER TABLE customers ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1));\n\n-- migrate:down\nALTER TABLE customers DROP COLUMN active;\n",
+      "path": "migrations/0006_add_customers_active.sql"
+     },
+     "id": "call_15",
+     "name": "write_file"
+    },
+    {
+     "arguments": {
+      "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef _to_customer(row: sqlite3.Row) -> dict[str, Any]:\n    customer = dict(row)\n    customer[\"active\"] = bool(customer[\"active\"])\n    return customer\n\n\ndef insert_customer(conn: sqlite3.Connection, email: str, name: str) -> int:\n    cursor = conn.execute(\"INSERT INTO customers (email, name) VALUES (?, ?)\", (email, name))\n    return int(cursor.lastrowid)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE id = ?\", (customer_id,)).fetchone()\n    return _to_customer(row) if row else None\n\n\ndef find_by_email(conn: sqlite3.Connection, email: str) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE email = ?\", (email,)).fetchone()\n    return _to_customer(row) if row else None\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return [_to_customer(row) for row in conn.execute(\"SELECT * FROM customers ORDER BY id\")]\n\n\ndef update_name(conn: sqlite3.Connection, customer_id: int, name: str) -> None:\n    conn.execute(\"UPDATE customers SET name = ? WHERE id = ?\", (name, customer_id))\n\n\ndef update_active(conn: sqlite3.Connection, customer_id: int, active: bool) -> None:\n    conn.execute(\"UPDATE customers SET active = ? WHERE id = ?\", (1 if active else 0, customer_id))\n",
+      "path": "orderdesk/repositories/customers.py"
+     },
+     "id": "call_16",
+     "name": "write_file"
+    },
+    {
+     "arguments": {
+      "new": "def rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n    return get_customer(conn, customer_id)\n\n\ndef deactivate_customer(conn: sqlite3.Connection, customer_id: int, actor: str) -> dict[str, Any]:\n    \"\"\"Stop a customer receiving new orders. History is kept. Deactivating twice does nothing the second time.\"\"\"\n    customer = get_customer(conn, customer_id)\n    if not customer[\"active\"]:\n        return customer\n    with conn:\n        customers_repo.update_active(conn, customer_id, False)\n        audit.record(conn, actor, \"customer.deactivated\", \"customer\", customer_id, None)\n    return get_customer(conn, customer_id)",
+      "old": "def rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n    return get_customer(conn, customer_id)",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_17",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "    customer = customers_repo.get_customer(conn, customer_id)\n    if customer is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    if not customer[\"active\"]:\n        raise ValidationError(f\"customer {customer_id} is deactivated\")\n    if not items:",
+      "old": "    if customers_repo.get_customer(conn, customer_id) is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    if not items:",
+      "path": "orderdesk/services/orders.py"
+     },
+     "id": "call_18",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "wrote migrations/0006_add_customers_active.sql (166 characters)",
+     "id": "call_15",
+     "is_error": false,
+     "name": "write_file"
+    },
+    {
+     "content": "wrote orderdesk/repositories/customers.py (1392 characters)",
+     "id": "call_16",
+     "is_error": false,
+     "name": "write_file"
+    },
+    {
+     "content": "edited orderdesk/services/customers.py",
+     "id": "call_17",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited orderdesk/services/orders.py",
+     "id": "call_18",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "The code changes are in. Next I'll add tests covering the new behaviour: the `active` flag, deactivation, the audit row, the idempotent second call, the unknown-customer error, and the order rejection.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "def test_rename_customer(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.rename_customer(conn, created[\"id\"], \"Pat Roe\", actor=\"tests\")[\"name\"] == \"Pat Roe\"\n\n\ndef test_new_customer_is_active(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.get_customer(conn, created[\"id\"])[\"active\"] is True\n\n\ndef test_deactivate_customer(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    result = customers_service.deactivate_customer(conn, created[\"id\"], actor=\"tests\")\n    assert result[\"active\"] is False\n    assert customers_service.get_customer(conn, created[\"id\"])[\"active\"] is False\n    assert customers_service.get_customer(conn, created[\"id\"])[\"email\"] == \"pat@example.com\"\n\n\ndef test_deactivate_customer_is_audited(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    customers_service.deactivate_customer(conn, created[\"id\"], actor=\"tests\")\n    actions = [entry[\"action\"] for entry in audit.list_entries(conn, entity=\"customer\", entity_id=created[\"id\"])]\n    assert actions == [\"customer.created\", \"customer.deactivated\"]\n\n\ndef test_deactivate_twice_is_harmless(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    customers_service.deactivate_customer(conn, created[\"id\"], actor=\"tests\")\n    again = customers_service.deactivate_customer(conn, created[\"id\"], actor=\"tests\")\n    assert again[\"active\"] is False\n    actions = [entry[\"action\"] for entry in audit.list_entries(conn, entity=\"customer\", entity_id=created[\"id\"])]\n    assert actions == [\"customer.created\", \"customer.deactivated\"]\n\n\ndef test_deactivate_unknown_customer(conn):\n    with pytest.raises(NotFound):\n        customers_service.deactivate_customer(conn, 42, actor=\"tests\")",
+      "old": "def test_rename_customer(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.rename_customer(conn, created[\"id\"], \"Pat Roe\", actor=\"tests\")[\"name\"] == \"Pat Roe\"",
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_19",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "def test_create_order_unknown_customer(conn):\n    with pytest.raises(NotFound):\n        orders_service.create_order(conn, 999, [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 100}], actor=\"tests\")\n\n\ndef test_create_order_for_deactivated_customer_rejected(conn):\n    customer = make_customer(conn)\n    customers_service.deactivate_customer(conn, customer[\"id\"], actor=\"tests\")\n    with pytest.raises(ValidationError):\n        orders_service.create_order(conn, customer[\"id\"], [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 100}], actor=\"tests\")\n    assert orders_service.list_orders(conn, customer_id=customer[\"id\"]) == []",
+      "old": "def test_create_order_unknown_customer(conn):\n    with pytest.raises(NotFound):\n        orders_service.create_order(conn, 999, [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 100}], actor=\"tests\")",
+      "path": "tests/test_orders_service.py"
+     },
+     "id": "call_20",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "edited tests/test_customers_service.py",
+     "id": "call_19",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited tests/test_orders_service.py",
+     "id": "call_20",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "The new order test uses `customers_service`, which is not imported in that file yet, so I'll add the import.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "from orderdesk.services import customers as customers_service\nfrom orderdesk.services import orders as orders_service\nfrom tests.factories",
+      "old": "from orderdesk.services import orders as orders_service\nfrom tests.factories",
+      "path": "tests/test_orders_service.py"
+     },
+     "id": "call_21",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {},
+     "id": "call_22",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "edited tests/test_orders_service.py",
+     "id": "call_21",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "..................................                                       [100%]\n34 passed in 1.20s",
+     "id": "call_22",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "All 34 tests pass, including the 6 new ones. I'll finish with a summary.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Added customer deactivation: migration 0006 adds an `active` column, `customers.deactivate_customer` sets it (audited as `customer.deactivated`, no-op if already inactive, NotFound for unknown ids), `get_customer` returns `active` as a bool, and `orders.create_order` rejects deactivated customers with ValidationError; tests cover each case and the full suite passes (34 tests). I did not add a route for deactivation since the request was service-level only, and the migration's down section was not exercised by any test."
+     },
+     "id": "call_23",
+     "name": "finish"
+    }
+   ],
+   "turn": 8
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_23",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 8
+  }
+ ],
+ "turns": 8,
+ "usage": {
+  "cache_read_tokens": 69320,
+  "cache_write_tokens": 12997,
+  "input_tokens": 18,
+  "output_tokens": 6509
+ },
+ "variant": "long"
+}

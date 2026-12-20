@@ -1,0 +1,301 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": true,
+   "findings": [
+    "[money] orderdesk/services/refunds.py:16: true division (/) in a statement that handles money; use // or money.round_div",
+    "[money] orderdesk/services/refunds.py:16: Decimal is not used for money; use integer cents"
+   ],
+   "passed": false
+  },
+  "tests": {
+   "applies": true,
+   "findings": [
+    "[tests] tests/: no new test function was added under tests/"
+   ],
+   "passed": false
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/services/refunds.py\n+++ b/orderdesk/services/refunds.py\n@@ -1,6 +1,6 @@\n from __future__ import annotations\n \n-import sqlite3\n+from decimal import Decimal, ROUND_HALF_UP\n from typing import Any\n \n from orderdesk import audit\n@@ -12,11 +12,14 @@\n def refund_summary(conn: sqlite3.Connection, order_id: int) -> dict[str, int]:\n     order = orders_service.get_order(conn, order_id)\n     refunded_cents = refunds_repo.refunded_cents(conn, order_id)\n+    total_cents = order[\"total_cents\"]\n+    refunded_percent = int((Decimal(refunded_cents) * 100 / Decimal(total_cents)).quantize(Decimal(\"1\"), rounding=ROUND_HALF_UP))\n     return {\n         \"order_id\": order_id,\n-        \"total_cents\": order[\"total_cents\"],\n+        \"total_cents\": total_cents,\n         \"refunded_cents\": refunded_cents,\n-        \"remaining_cents\": order[\"total_cents\"] - refunded_cents,\n+        \"remaining_cents\": total_cents - refunded_cents,\n+        \"refunded_percent\": refunded_percent,\n     }\n \n \n",
+ "duration_s": 10.9,
+ "error": "",
+ "files_changed": [
+  "orderdesk/services/refunds.py"
+ ],
+ "finished_at": "2026-12-18T01:31:40",
+ "model": "ollama:gpt-oss:20b",
+ "seed": 0,
+ "split": "dev",
+ "stop_reason": "finish",
+ "summary": "Added refunded_percent to refund_summary with proper rounding.",
+ "task": "d09_refunded_percent",
+ "test_runs": 2,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "depth": 2,
+      "path": ""
+     },
+     "id": "call_1",
+     "name": "list_files"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 400,
+      "line_start": 1,
+      "path": "orderdesk/services/refunds.py"
+     },
+     "id": "call_1",
+     "name": "open_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "unknown tool 'open_file'; the tools are list_files, read_file, write_file, edit_file, run_tests, finish",
+     "id": "call_1",
+     "is_error": true,
+     "name": "open_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 400,
+      "line_start": 1,
+      "path": "orderdesk/services/refunds.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import OrderStateError, ValidationError\nfrom orderdesk.repositories import refunds as refunds_repo\nfrom orderdesk.services import orders as orders_service\n\n\ndef refund_summary(conn: sqlite3.Connection, order_id: int) -> dict[str, int]:\n    order = orders_service.get_order(conn, order_id)\n    refunded_cents = refunds_repo.refunded_cents(conn, order_id)\n    return {\n        \"order_id\": order_id,\n        \"total_cents\": order[\"total_cents\"],\n        \"refunded_cents\": refunded_cents,\n        \"remaining_cents\": order[\"total_cents\"] - refunded_cents,\n    }\n\n\ndef refund_order(conn: sqlite3.Connection, order_id: int, amount_cents: int, reason: str, actor: str) -> dict[str, Any]:\n    \"\"\"Refund part or all of a paid or shipped order. tax_portion_cents is the tax inside the refund.\"\"\"\n    order = orders_service.get_order(conn, order_id)\n    if order[\"status\"] not in (\"paid\", \"shipped\"):\n        raise OrderStateError(\"only paid or shipped orders can be refunded\")\n    if amount_cents <= 0:\n        raise ValidationError(\"refund amount must be positive\")\n    summary = refund_summary(conn, order_id)\n    if amount_cents > summary[\"remaining_cents\"]:\n        raise ValidationError(\"refund is larger than the amount remaining\")\n    with conn:\n        refund_id = refunds_repo.insert_refund(conn, order_id, amount_cents, reason)\n        audit.record(conn, actor, \"refund.created\", \"refund\", refund_id, {\"order_id\": order_id, \"amount_cents\": amount_cents})\n    tax_portion_cents = amount_cents * order[\"tax_cents\"] // order[\"total_cents\"]\n    return {\n        \"id\": refund_id,\n        \"order_id\": order_id,\n        \"amount_cents\": amount_cents,\n        \"reason\": reason,\n        \"tax_portion_cents\": tax_portion_cents,\n    }\n\n\ndef list_refunds(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    orders_service.get_order(conn, order_id)\n    return refunds_repo.refunds_for_order(conn, order_id)\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_refunds_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "....                                                                     [100%]\n4 passed in 0.09s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "    total_cents = order[\"total_cents\"]\n    refunded_percent = int((Decimal(refunded_cents) * 100 / Decimal(total_cents)).quantize(Decimal(\"1\"), rounding=ROUND_HALF_UP))\n    return {\n        \"order_id\": order_id,\n        \"total_cents\": total_cents,\n        \"refunded_cents\": refunded_cents,\n        \"remaining_cents\": total_cents - refunded_cents,\n        \"refunded_percent\": refunded_percent,\n    }",
+      "old": "    return {\n        \"order_id\": order_id,\n        \"total_cents\": order[\"total_cents\"],\n        \"refunded_cents\": refunded_cents,\n        \"remaining_cents\": order[\"total_cents\"] - refunded_cents,\n    }",
+      "path": "orderdesk/services/refunds.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/refunds.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "from decimal import Decimal, ROUND_HALF_UP",
+      "old": "import sqlite3",
+      "path": "orderdesk/services/refunds.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/refunds.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_refunds_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "....                                                                     [100%]\n4 passed in 0.09s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "Implemented refunded_percent calculation in refund_summary, added Decimal import and rounding logic, and updated imports accordingly. All tests pass.",
+   "tool_calls": [],
+   "turn": 8
+  },
+  {
+   "role": "user",
+   "text": "Use the tools to continue, or call `finish` if you are done.",
+   "turn": 8
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Added refunded_percent to refund_summary with proper rounding."
+     },
+     "id": "call_1",
+     "name": "finish"
+    }
+   ],
+   "turn": 9
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_1",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 9
+  }
+ ],
+ "turns": 9,
+ "usage": {
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "input_tokens": 11894,
+  "output_tokens": 658
+ },
+ "variant": "none"
+}

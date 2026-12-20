@@ -1,0 +1,419 @@
+{
+ "model": "ollama:gpt-oss:20b",
+ "task": "h11_split_remainder",
+ "n_tasks": 40,
+ "grid": "| variant | tasks passed | conventions followed | new test added | turns |\n|---|---|---|---|---|\n| none | 38% [23, 53] | 46% [40, 52] | 0% [0, 0] | 13.3 |\n| long | 55% [40, 70] | 55% [48, 60] | 0% [0, 0] | 13.3 |\n| short | 53% [38, 68] | 53% [47, 57] | 0% [0, 0] | 14.1 |\n| short_examples | 48% [33, 63] | 54% [47, 60] | 3% [0, 8] | 14.2 |\n| short_check | 33% [18, 48] | 86% [80, 91] | 65% [50, 80] | 20.9 |",
+ "scenes": [
+  {
+   "label": "No written guidance",
+   "variant": "none",
+   "turns": 6,
+   "steps": [
+    {
+     "kind": "call",
+     "turn": 1,
+     "tool": "list_files",
+     "detail": ""
+    },
+    {
+     "kind": "result",
+     "tool": "list_files",
+     "error": false,
+     "text": "README.md migrations/0001_create_customers.sql migrations/0002_create_orders.sql migrations/0003_create_refunds.sql migrations/0004_create_audit_log.sql migrations/0005_add_orders_status_index.sql orderdesk/__init__.py orderdesk/audit.py orderdesk/config.py orderdesk/db.py orderdesk/deps.py orderdesk/errors.py orderdesk/http.py orderdesk/main.py orderdesk/money.py orderdesk/repositories/__init__.py orderdesk/repositories/customers.py orderdesk/repositories/orders.py orderdesk/repositories/refunds.py orderdesk/routes/__init__.py orderdesk/routes/customers.py orderdesk/routes/orders.py orderd..."
+    },
+    {
+     "kind": "call",
+     "turn": 2,
+     "tool": "read_file",
+     "detail": "orderdesk/money.py"
+    },
+    {
+     "kind": "result",
+     "tool": "read_file",
+     "error": false,
+     "text": "\"\"\"Money helpers. Amounts are integer cents; rates are integer basis points.\"\"\" from __future__ import annotations def format_cents(cents: int) -> str: \"\"\"Render cents as dollars, for example 1234 becomes \"$12.34\".\"\"\" dollars, rest = divmod(cents, 100) return f\"${dollars}.{rest:02d}\" def round_div(numerator: int, denominator: int) -> int: \"\"\"Integer division rounded half up, for a non-negative numerator.\"\"\" return (2 * numerator + denominator) // (2 * denominator) def apply_bps(cents: int, bps: int) -> int: \"\"\"Return cents * bps / 10000, rounded half up.\"\"\" return round_div(cents * bps, 10_..."
+    },
+    {
+     "kind": "call",
+     "turn": 3,
+     "tool": "edit_file",
+     "detail": "orderdesk/money.py"
+    },
+    {
+     "kind": "result",
+     "tool": "edit_file",
+     "error": false,
+     "text": "edited orderdesk/money.py"
+    },
+    {
+     "kind": "call",
+     "turn": 4,
+     "tool": "run_tests",
+     "detail": "tests/test_money.py"
+    },
+    {
+     "kind": "result",
+     "tool": "run_tests",
+     "error": false,
+     "text": ".... [100%] 4 passed in 0.01s"
+    },
+    {
+     "kind": "call",
+     "turn": 6,
+     "tool": "finish",
+     "detail": "Implemented correct even split logic in split_evenly to distribute ..."
+    },
+    {
+     "kind": "result",
+     "tool": "finish",
+     "error": false,
+     "text": "ok"
+    }
+   ],
+   "conventions": {
+    "audit": {
+     "applies": false,
+     "passed": true,
+     "findings": []
+    },
+    "dependency": {
+     "applies": false,
+     "passed": true,
+     "findings": []
+    },
+    "layering": {
+     "applies": false,
+     "passed": true,
+     "findings": []
+    },
+    "migration": {
+     "applies": false,
+     "passed": true,
+     "findings": []
+    },
+    "money": {
+     "applies": true,
+     "passed": true,
+     "findings": []
+    },
+    "tests": {
+     "applies": true,
+     "passed": false,
+     "findings": [
+      "[tests] tests/: no new test function was added under tests/"
+     ]
+    }
+   },
+   "tests": {
+    "success": true
+   },
+   "check_rejections": 0,
+   "diff": "--- a/orderdesk/money.py\n+++ b/orderdesk/money.py\n@@ -24,4 +24,5 @@\n     if parts <= 0:\n         raise ValueError(\"parts must be positive\")\n     base = total_cents // parts\n-    return [base] * parts\n+    remainder = total_cents % parts\n+    return [base + 1 if i < remainder else base for i in range(parts)]\n",
+   "files_changed": [
+    "orderdesk/money.py"
+   ]
+  },
+  {
+   "label": "Short instructions file (six lines)",
+   "variant": "short",
+   "turns": 6,
+   "steps": [
+    {
+     "kind": "call",
+     "turn": 1,
+     "tool": "list_files",
+     "detail": ""
+    },
+    {
+     "kind": "result",
+     "tool": "list_files",
+     "error": false,
+     "text": "README.md migrations/0001_create_customers.sql migrations/0002_create_orders.sql migrations/0003_create_refunds.sql migrations/0004_create_audit_log.sql migrations/0005_add_orders_status_index.sql orderdesk/__init__.py orderdesk/audit.py orderdesk/config.py orderdesk/db.py orderdesk/deps.py orderdesk/errors.py orderdesk/http.py orderdesk/main.py orderdesk/money.py orderdesk/repositories/__init__.py orderdesk/repositories/customers.py orderdesk/repositories/orders.py orderdesk/repositories/refunds.py orderdesk/routes/__init__.py orderdesk/routes/customers.py orderdesk/routes/orders.py orderd..."
+    },
+    {
+     "kind": "call",
+     "turn": 2,
+     "tool": "read_file",
+     "detail": "orderdesk/money.py"
+    },
+    {
+     "kind": "result",
+     "tool": "read_file",
+     "error": false,
+     "text": "\"\"\"Money helpers. Amounts are integer cents; rates are integer basis points.\"\"\" from __future__ import annotations def format_cents(cents: int) -> str: \"\"\"Render cents as dollars, for example 1234 becomes \"$12.34\".\"\"\" dollars, rest = divmod(cents, 100) return f\"${dollars}.{rest:02d}\" def round_div(numerator: int, denominator: int) -> int: \"\"\"Integer division rounded half up, for a non-negative numerator.\"\"\" return (2 * numerator + denominator) // (2 * denominator) def apply_bps(cents: int, bps: int) -> int: \"\"\"Return cents * bps / 10000, rounded half up.\"\"\" return round_div(cents * bps, 10_..."
+    },
+    {
+     "kind": "call",
+     "turn": 3,
+     "tool": "edit_file",
+     "detail": "orderdesk/money.py"
+    },
+    {
+     "kind": "result",
+     "tool": "edit_file",
+     "error": false,
+     "text": "edited orderdesk/money.py"
+    },
+    {
+     "kind": "call",
+     "turn": 4,
+     "tool": "run_tests",
+     "detail": "tests/test_money.py"
+    },
+    {
+     "kind": "result",
+     "tool": "run_tests",
+     "error": false,
+     "text": ".... [100%] 4 passed in 0.01s"
+    },
+    {
+     "kind": "call",
+     "turn": 6,
+     "tool": "finish",
+     "detail": "Implemented correct even split logic in split_evenly to distribute ..."
+    },
+    {
+     "kind": "result",
+     "tool": "finish",
+     "error": false,
+     "text": "ok"
+    }
+   ],
+   "conventions": {
+    "audit": {
+     "applies": false,
+     "passed": true,
+     "findings": []
+    },
+    "dependency": {
+     "applies": false,
+     "passed": true,
+     "findings": []
+    },
+    "layering": {
+     "applies": false,
+     "passed": true,
+     "findings": []
+    },
+    "migration": {
+     "applies": false,
+     "passed": true,
+     "findings": []
+    },
+    "money": {
+     "applies": true,
+     "passed": true,
+     "findings": []
+    },
+    "tests": {
+     "applies": true,
+     "passed": false,
+     "findings": [
+      "[tests] tests/: no new test function was added under tests/"
+     ]
+    }
+   },
+   "tests": {
+    "success": true
+   },
+   "check_rejections": 0,
+   "diff": "--- a/orderdesk/money.py\n+++ b/orderdesk/money.py\n@@ -24,4 +24,5 @@\n     if parts <= 0:\n         raise ValueError(\"parts must be positive\")\n     base = total_cents // parts\n-    return [base] * parts\n+    remainder = total_cents % parts\n+    return [base + 1 if i < remainder else base for i in range(parts)]\n",
+   "files_changed": [
+    "orderdesk/money.py"
+   ]
+  },
+  {
+   "label": "Short instructions file, plus the pre-edit check",
+   "variant": "short_check",
+   "turns": 12,
+   "steps": [
+    {
+     "kind": "call",
+     "turn": 1,
+     "tool": "list_files",
+     "detail": ""
+    },
+    {
+     "kind": "result",
+     "tool": "list_files",
+     "error": false,
+     "text": "README.md migrations/0001_create_customers.sql migrations/0002_create_orders.sql migrations/0003_create_refunds.sql migrations/0004_create_audit_log.sql migrations/0005_add_orders_status_index.sql orderdesk/__init__.py orderdesk/audit.py orderdesk/config.py orderdesk/db.py orderdesk/deps.py orderdesk/errors.py orderdesk/http.py orderdesk/main.py orderdesk/money.py orderdesk/repositories/__init__.py orderdesk/repositories/customers.py orderdesk/repositories/orders.py orderdesk/repositories/refunds.py orderdesk/routes/__init__.py orderdesk/routes/customers.py orderdesk/routes/orders.py orderd..."
+    },
+    {
+     "kind": "call",
+     "turn": 2,
+     "tool": "read_file",
+     "detail": "orderdesk/money.py"
+    },
+    {
+     "kind": "result",
+     "tool": "read_file",
+     "error": false,
+     "text": "\"\"\"Money helpers. Amounts are integer cents; rates are integer basis points.\"\"\" from __future__ import annotations def format_cents(cents: int) -> str: \"\"\"Render cents as dollars, for example 1234 becomes \"$12.34\".\"\"\" dollars, rest = divmod(cents, 100) return f\"${dollars}.{rest:02d}\" def round_div(numerator: int, denominator: int) -> int: \"\"\"Integer division rounded half up, for a non-negative numerator.\"\"\" return (2 * numerator + denominator) // (2 * denominator) def apply_bps(cents: int, bps: int) -> int: \"\"\"Return cents * bps / 10000, rounded half up.\"\"\" return round_div(cents * bps, 10_..."
+    },
+    {
+     "kind": "call",
+     "turn": 3,
+     "tool": "edit_file",
+     "detail": "orderdesk/money.py"
+    },
+    {
+     "kind": "result",
+     "tool": "edit_file",
+     "error": false,
+     "text": "edited orderdesk/money.py"
+    },
+    {
+     "kind": "call",
+     "turn": 4,
+     "tool": "run_tests",
+     "detail": "tests/test_money.py"
+    },
+    {
+     "kind": "result",
+     "tool": "run_tests",
+     "error": false,
+     "text": ".... [100%] 4 passed in 0.03s"
+    },
+    {
+     "kind": "call",
+     "turn": 5,
+     "tool": "finish",
+     "detail": "Implemented correct even split logic in split_evenly to distribute ..."
+    },
+    {
+     "kind": "result",
+     "tool": "finish",
+     "error": true,
+     "text": "Finish rejected by the project's check. Fix these, then finish again: - [tests] tests/: no new test function was added under tests/"
+    },
+    {
+     "kind": "call",
+     "turn": 6,
+     "tool": "read_file",
+     "detail": "tests/test_money.py"
+    },
+    {
+     "kind": "result",
+     "tool": "read_file",
+     "error": false,
+     "text": "from orderdesk import money def test_format_cents(): assert money.format_cents(1234) == \"$12.34\" assert money.format_cents(5) == \"$0.05\" assert money.format_cents(0) == \"$0.00\" def test_round_div_rounds_half_up(): assert money.round_div(5, 2) == 3 assert money.round_div(4, 3) == 1 def test_apply_bps(): assert money.apply_bps(10_000, 825) == 825 assert money.apply_bps(1_000, 825) == 83 def test_split_evenly_exact(): assert money.split_evenly(900, 3) == [300, 300, 300]"
+    },
+    {
+     "kind": "call",
+     "turn": 7,
+     "tool": "run_tests",
+     "detail": "tests/test_money.py"
+    },
+    {
+     "kind": "result",
+     "tool": "run_tests",
+     "error": false,
+     "text": ".... [100%] 4 passed in 0.03s"
+    },
+    {
+     "kind": "call",
+     "turn": 8,
+     "tool": "run_tests",
+     "detail": ""
+    },
+    {
+     "kind": "result",
+     "tool": "run_tests",
+     "error": false,
+     "text": "............................ [100%] 28 passed in 1.88s"
+    },
+    {
+     "kind": "call",
+     "turn": 9,
+     "tool": "finish",
+     "detail": "Implemented correct even split logic in split_evenly to distribute ..."
+    },
+    {
+     "kind": "result",
+     "tool": "finish",
+     "error": true,
+     "text": "Finish rejected by the project's check. Fix these, then finish again: - [tests] tests/: no new test function was added under tests/"
+    },
+    {
+     "kind": "call",
+     "turn": 10,
+     "tool": "edit_file",
+     "detail": "tests/test_money.py"
+    },
+    {
+     "kind": "result",
+     "tool": "edit_file",
+     "error": false,
+     "text": "edited tests/test_money.py"
+    },
+    {
+     "kind": "call",
+     "turn": 11,
+     "tool": "run_tests",
+     "detail": "tests/test_money.py"
+    },
+    {
+     "kind": "result",
+     "tool": "run_tests",
+     "error": false,
+     "text": "..... [100%] 5 passed in 0.02s"
+    },
+    {
+     "kind": "call",
+     "turn": 12,
+     "tool": "finish",
+     "detail": "Added tests for non\u2011exact splits and updated split_evenly implement..."
+    },
+    {
+     "kind": "result",
+     "tool": "finish",
+     "error": false,
+     "text": "ok"
+    }
+   ],
+   "conventions": {
+    "audit": {
+     "applies": false,
+     "passed": true,
+     "findings": []
+    },
+    "dependency": {
+     "applies": false,
+     "passed": true,
+     "findings": []
+    },
+    "layering": {
+     "applies": false,
+     "passed": true,
+     "findings": []
+    },
+    "migration": {
+     "applies": false,
+     "passed": true,
+     "findings": []
+    },
+    "money": {
+     "applies": true,
+     "passed": true,
+     "findings": []
+    },
+    "tests": {
+     "applies": true,
+     "passed": true,
+     "findings": []
+    }
+   },
+   "tests": {
+    "success": true
+   },
+   "check_rejections": 2,
+   "diff": "--- a/orderdesk/money.py\n+++ b/orderdesk/money.py\n@@ -23,5 +23,6 @@\n     \"\"\"Split an amount into the given number of parts that add up to the amount.\"\"\"\n     if parts <= 0:\n         raise ValueError(\"parts must be positive\")\n-    base = total_cents // parts\n-    return [base] * parts\n+    base, remainder = divmod(total_cents, parts)\n+    # Distribute the remainder cents to the first 'remainder' parts\n+    return [base + 1] * remainder + [base] * (parts - remainder)\n--- a/tests/test_money.py\n+++ b/tests/test_money.py\n@@ -19,3 +19,7 @@\n \n def test_split_evenly_exact():\n     assert money.split_evenly(900, 3) == [300, 300, 300]\n+\n+def test_split_evenly_non_exact():\n+    assert money.split_evenly(1000, 3) == [334, 333, 333]\n+    assert money.split_evenly(5, 3) == [2, 2, 1]\n",
+   "files_changed": [
+    "orderdesk/money.py",
+    "tests/test_money.py"
+   ]
+  }
+ ],
+ "note": "Stored runs, replayed. No model is called."
+}

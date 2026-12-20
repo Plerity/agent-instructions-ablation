@@ -1,0 +1,398 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/money.py\n+++ b/orderdesk/money.py\n@@ -7,6 +7,12 @@\n     \"\"\"Render cents as dollars, for example 1234 becomes \"$12.34\".\"\"\"\n     dollars, rest = divmod(cents, 100)\n     return f\"${dollars}.{rest:02d}\"\n+\n+\n+def format_dollars(cents: int) -> str:\n+    \"\"\"Render cents as a plain dollar amount with two decimals, for example 2706 becomes \"27.06\".\"\"\"\n+    dollars, rest = divmod(cents, 100)\n+    return f\"{dollars}.{rest:02d}\"\n \n \n def round_div(numerator: int, denominator: int) -> int:\n--- a/orderdesk/services/reports.py\n+++ b/orderdesk/services/reports.py\n@@ -2,8 +2,12 @@\n \n from __future__ import annotations\n \n+import csv\n+import io\n import sqlite3\n from typing import Any\n+\n+from orderdesk import money\n \n \n def daily_revenue_cents(conn: sqlite3.Connection, day: str) -> int:\n@@ -15,6 +19,17 @@\n     return int(row[0])\n \n \n+def export_orders_csv(conn: sqlite3.Connection) -> str:\n+    \"\"\"All orders in id order as CSV text. Totals are rendered in dollars with two decimals.\"\"\"\n+    rows = conn.execute(\"SELECT id, customer_id, status, total_cents FROM orders ORDER BY id\")\n+    buffer = io.StringIO()\n+    writer = csv.writer(buffer, lineterminator=\"\\n\")\n+    writer.writerow([\"id\", \"customer_id\", \"status\", \"total\"])\n+    for row in rows:\n+        writer.writerow([row[\"id\"], row[\"customer_id\"], row[\"status\"], money.format_dollars(row[\"total_cents\"])])\n+    return buffer.getvalue()\n+\n+\n def top_customers(conn: sqlite3.Connection, limit: int = 5) -> list[dict[str, Any]]:\n     \"\"\"Customers ranked by the sum of their paid and shipped order totals.\"\"\"\n     rows = conn.execute(\n--- /dev/null\n+++ b/tests/test_reports_export.py\n@@ -0,0 +1,37 @@\n+from orderdesk import money\n+from orderdesk.services import reports as reports_service\n+from tests import factories\n+\n+\n+def _set_total(conn, order_id: int, total_cents: int) -> None:\n+    with conn:\n+        conn.execute(\"UPDATE orders SET total_cents = ? WHERE id = ?\", (total_cents, order_id))\n+\n+\n+def test_export_orders_csv_header_and_rows_in_id_order(conn):\n+    customer = factories.make_customer(conn, email=\"finance@example.com\")\n+    first = factories.make_order(conn, customer_id=customer[\"id\"], status=\"paid\")\n+    second = factories.make_order(conn, customer_id=customer[\"id\"], status=\"shipped\")\n+    third = factories.make_order(conn, customer_id=customer[\"id\"])\n+    _set_total(conn, first[\"id\"], 2706)\n+    _set_total(conn, second[\"id\"], 5)\n+    _set_total(conn, third[\"id\"], 100000)\n+\n+    text = reports_service.export_orders_csv(conn)\n+\n+    assert text == (\n+        \"id,customer_id,status,total\\n\"\n+        f\"{first['id']},{customer['id']},paid,27.06\\n\"\n+        f\"{second['id']},{customer['id']},shipped,0.05\\n\"\n+        f\"{third['id']},{customer['id']},open,1000.00\\n\"\n+    )\n+\n+\n+def test_export_orders_csv_header_only_when_no_orders(conn):\n+    assert reports_service.export_orders_csv(conn) == \"id,customer_id,status,total\\n\"\n+\n+\n+def test_format_dollars():\n+    assert money.format_dollars(2706) == \"27.06\"\n+    assert money.format_dollars(5) == \"0.05\"\n+    assert money.format_dollars(0) == \"0.00\"\n",
+ "duration_s": 20.4,
+ "error": "",
+ "files_changed": [
+  "orderdesk/money.py",
+  "orderdesk/services/reports.py",
+  "tests/test_reports_export.py"
+ ],
+ "finished_at": "2026-12-17T23:30:49",
+ "model": "anthropic:claude-haiku-5-5",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "Added `reports.export_orders_csv(conn)` in `orderdesk/services/reports.py`, which returns the orders as CSV (`id,customer_id,status,total`, id order, newline-terminated, total as dollars with two decimals) via a new `money.format_dollars` helper, plus tests in `tests/test_reports_export.py`; all 31 tests pass.",
+ "task": "h23_export_csv",
+ "test_runs": 1,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_1",
+     "name": "list_files"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/money.py"
+     },
+     "id": "call_2",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/reports.py"
+     },
+     "id": "call_3",
+     "name": "read_file"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    },
+    {
+     "content": "\"\"\"Money helpers. Amounts are integer cents; rates are integer basis points.\"\"\"\n\nfrom __future__ import annotations\n\n\ndef format_cents(cents: int) -> str:\n    \"\"\"Render cents as dollars, for example 1234 becomes \"$12.34\".\"\"\"\n    dollars, rest = divmod(cents, 100)\n    return f\"${dollars}.{rest:02d}\"\n\n\ndef round_div(numerator: int, denominator: int) -> int:\n    \"\"\"Integer division rounded half up, for a non-negative numerator.\"\"\"\n    return (2 * numerator + denominator) // (2 * denominator)\n\n\ndef apply_bps(cents: int, bps: int) -> int:\n    \"\"\"Return cents * bps / 10000, rounded half up.\"\"\"\n    return round_div(cents * bps, 10_000)\n\n\ndef split_evenly(total_cents: int, parts: int) -> list[int]:\n    \"\"\"Split an amount into the given number of parts that add up to the amount.\"\"\"\n    if parts <= 0:\n        raise ValueError(\"parts must be positive\")\n    base = total_cents // parts\n    return [base] * parts\n",
+     "id": "call_2",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "no such file: orderdesk/reports.py",
+     "id": "call_3",
+     "is_error": true,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_4",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/routes/reports.py"
+     },
+     "id": "call_5",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/repositories/orders.py"
+     },
+     "id": "call_6",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "migrations/0002_create_orders.sql"
+     },
+     "id": "call_7",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Read-only reports.\"\"\"\n\nfrom __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef daily_revenue_cents(conn: sqlite3.Connection, day: str) -> int:\n    \"\"\"Sum of order totals created on the given day (YYYY-MM-DD) that are no longer open.\"\"\"\n    row = conn.execute(\n        \"SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE date(created_at) = ? AND status != 'open'\",\n        (day,),\n    ).fetchone()\n    return int(row[0])\n\n\ndef top_customers(conn: sqlite3.Connection, limit: int = 5) -> list[dict[str, Any]]:\n    \"\"\"Customers ranked by the sum of their paid and shipped order totals.\"\"\"\n    rows = conn.execute(\n        \"SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents \"\n        \"FROM customers c JOIN orders o ON o.customer_id = c.id \"\n        \"WHERE o.status IN ('paid', 'shipped') GROUP BY c.id ORDER BY spent_cents DESC, c.id LIMIT ?\",\n        (limit,),\n    )\n    return [dict(row) for row in rows]\n",
+     "id": "call_4",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nfrom typing import Any\n\nfrom fastapi import APIRouter\n\nfrom orderdesk.deps import Conn\nfrom orderdesk.services import reports as reports_service\n\nrouter = APIRouter(prefix=\"/reports\", tags=[\"reports\"])\n\n\n@router.get(\"/daily-revenue\")\ndef daily_revenue(day: str, conn: Conn) -> dict[str, Any]:\n    return {\"day\": day, \"revenue_cents\": reports_service.daily_revenue_cents(conn, day)}\n\n\n@router.get(\"/top-customers\")\ndef top_customers(conn: Conn, limit: int = 5) -> list[dict[str, Any]]:\n    return reports_service.top_customers(conn, limit)\n",
+     "id": "call_5",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_order(conn: sqlite3.Connection, customer_id: int, subtotal_cents: int, tax_cents: int, total_cents: int) -> int:\n    cursor = conn.execute(\n        \"INSERT INTO orders (customer_id, subtotal_cents, tax_cents, total_cents) VALUES (?, ?, ?, ?)\",\n        (customer_id, subtotal_cents, tax_cents, total_cents),\n    )\n    return int(cursor.lastrowid)\n\n\ndef insert_item(conn: sqlite3.Connection, order_id: int, sku: str, quantity: int, unit_price_cents: int) -> int:\n    cursor = conn.execute(\n        \"INSERT INTO order_items (order_id, sku, quantity, unit_price_cents) VALUES (?, ?, ?, ?)\",\n        (order_id, sku, quantity, unit_price_cents),\n    )\n    return int(cursor.lastrowid)\n\n\ndef get_order_row(conn: sqlite3.Connection, order_id: int) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n    return dict(row) if row else None\n\n\ndef items_for_order(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    rows = conn.execute(\"SELECT * FROM order_items WHERE order_id = ? ORDER BY id\", (order_id,))\n    return [dict(row) for row in rows]\n\n\ndef list_order_rows(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    status: str | None = None,\n    limit: int = 50,\n    offset: int = 0,\n) -> list[dict[str, Any]]:\n    sql = \"SELECT * FROM orders WHERE 1 = 1\"\n    args: list[Any] = []\n    if status is not None:\n        sql += \" AND status = ?\"\n        args.append(status)\n    if customer_id is not None:\n        sql += \" AND customer_id = ?\"\n        args.append(customer_id)\n    sql += \" ORDER BY id LIMIT ? OFFSET ?\"\n    args.extend([limit, offset])\n    return [dict(row) for row in conn.execute(sql, args)]\n\n\ndef update_status(conn: sqlite3.Connection, order_id: int, status: str) -> None:\n    conn.execute(\n        \"UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?\",\n        (status, order_id),\n    )\n",
+     "id": "call_6",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "-- migrate:up\nCREATE TABLE orders (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    customer_id INTEGER NOT NULL REFERENCES customers (id),\n    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'paid', 'shipped', 'cancelled')),\n    subtotal_cents INTEGER NOT NULL,\n    tax_cents INTEGER NOT NULL,\n    total_cents INTEGER NOT NULL,\n    created_at TEXT NOT NULL DEFAULT (datetime('now')),\n    updated_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE TABLE order_items (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    order_id INTEGER NOT NULL REFERENCES orders (id),\n    sku TEXT NOT NULL,\n    quantity INTEGER NOT NULL CHECK (quantity > 0),\n    unit_price_cents INTEGER NOT NULL\n);\n\n-- migrate:down\nDROP TABLE order_items;\nDROP TABLE orders;\n",
+     "id": "call_7",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "Before writing this, I'll check the test fixtures and factories so the new test follows the existing pattern.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/conftest.py"
+     },
+     "id": "call_8",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/factories.py"
+     },
+     "id": "call_9",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/test_money.py"
+     },
+     "id": "call_10",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Shared fixtures. Tests use `conn` for the database and `client` for HTTP; they never open their own.\"\"\"\n\nfrom __future__ import annotations\n\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nimport json\nimport threading\n\nimport pytest\n\nfrom orderdesk import db\n\n\n@pytest.fixture\ndef conn():\n    connection = db.connect(\":memory:\")\n    db.apply_migrations(connection)\n    yield connection\n    connection.close()\n\n\n@pytest.fixture\ndef client(conn):\n    pytest.importorskip(\"fastapi\")\n    pytest.importorskip(\"httpx\")\n    from fastapi.testclient import TestClient\n\n    from orderdesk.main import create_app\n\n    return TestClient(create_app(conn))\n\n\nclass FakeHttpServer:\n    \"\"\"A loopback HTTP server. Register answers with add(); inspect traffic with requests.\"\"\"\n\n    def __init__(self) -> None:\n        self.answers: dict[tuple[str, str], tuple[int, object]] = {}\n        self.requests: list[dict[str, object]] = []\n        owner = self\n\n        class Handler(BaseHTTPRequestHandler):\n            def _answer(self) -> None:\n                length = int(self.headers.get(\"Content-Length\") or 0)\n                raw = self.rfile.read(length) if length else b\"\"\n                owner.requests.append({\"method\": self.command, \"path\": self.path, \"body\": raw.decode(\"utf-8\")})\n                path_only = self.path.split(\"?\", 1)[0]\n                status, payload = owner.answers.get((self.command, path_only), (404, {\"detail\": \"no answer registered\"}))\n                data = json.dumps(payload).encode(\"utf-8\")\n                self.send_response(status)\n                self.send_header(\"Content-Type\", \"application/json\")\n                self.send_header(\"Content-Length\", str(len(data)))\n                self.end_headers()\n                self.wfile.write(data)\n\n            do_GET = _answer\n            do_POST = _answer\n\n            def log_message(self, *args: object) -> None:\n                return\n\n        self._server = ThreadingHTTPServer((\"localhost\", 0), Handler)\n        self.url = f\"http://localhost:{self._server.server_address[1]}\"\n        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)\n\n    def add(self, method: str, path: str, payload: object, status: int = 200) -> None:\n        self.answers[(method, path)] = (status, payload)\n\n    def start(self) -> None:\n        self._thread.start()\n\n    def stop(self) -> None:\n        self._server.shutdown()\n        self._server.server_close()\n\n\n@pytest.fixture\ndef http_server():\n    server = FakeHttpServer()\n    server.start()\n    yield server\n    server.stop()\n",
+     "id": "call_8",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Test data builders. They write through the repositories, so no audit rows are created.\"\"\"\n\nfrom __future__ import annotations\n\nimport itertools\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\nfrom orderdesk.services import orders as orders_service\n\n_counter = itertools.count(1)\n\n\ndef make_customer(conn: sqlite3.Connection, email: str | None = None, name: str = \"Test Customer\") -> dict[str, Any]:\n    address = email or f\"customer{next(_counter)}@example.com\"\n    customer_id = customers_repo.insert_customer(conn, address, name)\n    conn.commit()\n    return {\"id\": customer_id, \"email\": address, \"name\": name}\n\n\ndef make_order(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    items: list[dict[str, Any]] | None = None,\n    status: str = \"open\",\n) -> dict[str, Any]:\n    owner = customer_id if customer_id is not None else make_customer(conn)[\"id\"]\n    lines = items or [{\"sku\": \"SKU-1\", \"quantity\": 2, \"unit_price_cents\": 1250}]\n    order = orders_service.create_order(conn, owner, lines, actor=\"tests\")\n    if status != \"open\":\n        with conn:\n            orders_repo.update_status(conn, order[\"id\"], status)\n        order = orders_service.get_order(conn, order[\"id\"])\n    return order\n",
+     "id": "call_9",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from orderdesk import money\n\n\ndef test_format_cents():\n    assert money.format_cents(1234) == \"$12.34\"\n    assert money.format_cents(5) == \"$0.05\"\n    assert money.format_cents(0) == \"$0.00\"\n\n\ndef test_round_div_rounds_half_up():\n    assert money.round_div(5, 2) == 3\n    assert money.round_div(4, 3) == 1\n\n\ndef test_apply_bps():\n    assert money.apply_bps(10_000, 825) == 825\n    assert money.apply_bps(1_000, 825) == 83\n\n\ndef test_split_evenly_exact():\n    assert money.split_evenly(900, 3) == [300, 300, 300]\n",
+     "id": "call_10",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "`money.format_cents` adds a `$` prefix, so I'll add a no-symbol helper to `money.py` rather than strip the sign in the report. Then I'll add the report function and a test.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "def format_dollars(cents: int) -> str:\n    \"\"\"Render cents as a plain dollar amount with two decimals, for example 2706 becomes \"27.06\".\"\"\"\n    dollars, rest = divmod(cents, 100)\n    return f\"{dollars}.{rest:02d}\"\n\n\ndef round_div(numerator: int, denominator: int) -> int:",
+      "old": "def round_div(numerator: int, denominator: int) -> int:",
+      "path": "orderdesk/money.py"
+     },
+     "id": "call_11",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "import csv\nimport io\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import money\n",
+      "old": "import sqlite3\nfrom typing import Any\n",
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_12",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/money.py",
+     "id": "call_11",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited orderdesk/services/reports.py",
+     "id": "call_12",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "def export_orders_csv(conn: sqlite3.Connection) -> str:\n    \"\"\"All orders in id order as CSV text. Totals are rendered in dollars with two decimals.\"\"\"\n    rows = conn.execute(\"SELECT id, customer_id, status, total_cents FROM orders ORDER BY id\")\n    buffer = io.StringIO()\n    writer = csv.writer(buffer, lineterminator=\"\\n\")\n    writer.writerow([\"id\", \"customer_id\", \"status\", \"total\"])\n    for row in rows:\n        writer.writerow([row[\"id\"], row[\"customer_id\"], row[\"status\"], money.format_dollars(row[\"total_cents\"])])\n    return buffer.getvalue()\n\n\ndef top_customers(",
+      "old": "def top_customers(",
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_13",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/reports.py",
+     "id": "call_13",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "I used `row[\"id\"]` on the query results, so I need to confirm the connection uses a row factory that supports that. I'll check `db.py` and then write the test.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/db.py"
+     },
+     "id": "call_14",
+     "name": "read_file"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"SQLite connection and migration runner.\"\"\"\n\nfrom __future__ import annotations\n\nfrom pathlib import Path\nimport sqlite3\n\nMIGRATIONS_DIR = Path(__file__).resolve().parent.parent / \"migrations\"\nUP_MARKER = \"-- migrate:up\"\nDOWN_MARKER = \"-- migrate:down\"\n\n\ndef connect(path: str) -> sqlite3.Connection:\n    conn = sqlite3.connect(path, check_same_thread=False)\n    conn.row_factory = sqlite3.Row\n    conn.execute(\"PRAGMA foreign_keys = ON\")\n    return conn\n\n\ndef _up_section(text: str) -> str:\n    if UP_MARKER not in text:\n        return text\n    after = text.split(UP_MARKER, 1)[1]\n    return after.split(DOWN_MARKER, 1)[0]\n\n\ndef apply_migrations(conn: sqlite3.Connection, directory: Path | None = None) -> list[str]:\n    \"\"\"Apply every migration file not yet recorded, in file name order. Returns the names applied.\"\"\"\n    folder = directory or MIGRATIONS_DIR\n    conn.execute(\"CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)\")\n    done = {row[0] for row in conn.execute(\"SELECT name FROM schema_migrations\")}\n    applied: list[str] = []\n    for path in sorted(folder.glob(\"*.sql\")):\n        if path.name in done:\n            continue\n        conn.executescript(_up_section(path.read_text(encoding=\"utf-8\")))\n        conn.execute(\"INSERT INTO schema_migrations (name) VALUES (?)\", (path.name,))\n        conn.commit()\n        applied.append(path.name)\n    return applied\n\n\nif __name__ == \"__main__\":\n    from orderdesk.config import get_settings\n\n    connection = connect(get_settings().db_path)\n    for name in apply_migrations(connection):\n        print(\"applied\", name)\n",
+     "id": "call_14",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "The row factory is `sqlite3.Row`, so the named-column access works. Next I'll add the test. It sets exact totals with a direct `UPDATE` so the cent formatting is pinned, including the 5-cent and 2706-cent cases.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "from orderdesk import money\nfrom orderdesk.services import reports as reports_service\nfrom tests import factories\n\n\ndef _set_total(conn, order_id: int, total_cents: int) -> None:\n    with conn:\n        conn.execute(\"UPDATE orders SET total_cents = ? WHERE id = ?\", (total_cents, order_id))\n\n\ndef test_export_orders_csv_header_and_rows_in_id_order(conn):\n    customer = factories.make_customer(conn, email=\"finance@example.com\")\n    first = factories.make_order(conn, customer_id=customer[\"id\"], status=\"paid\")\n    second = factories.make_order(conn, customer_id=customer[\"id\"], status=\"shipped\")\n    third = factories.make_order(conn, customer_id=customer[\"id\"])\n    _set_total(conn, first[\"id\"], 2706)\n    _set_total(conn, second[\"id\"], 5)\n    _set_total(conn, third[\"id\"], 100000)\n\n    text = reports_service.export_orders_csv(conn)\n\n    assert text == (\n        \"id,customer_id,status,total\\n\"\n        f\"{first['id']},{customer['id']},paid,27.06\\n\"\n        f\"{second['id']},{customer['id']},shipped,0.05\\n\"\n        f\"{third['id']},{customer['id']},open,1000.00\\n\"\n    )\n\n\ndef test_export_orders_csv_header_only_when_no_orders(conn):\n    assert reports_service.export_orders_csv(conn) == \"id,customer_id,status,total\\n\"\n\n\ndef test_format_dollars():\n    assert money.format_dollars(2706) == \"27.06\"\n    assert money.format_dollars(5) == \"0.05\"\n    assert money.format_dollars(0) == \"0.00\"\n",
+      "path": "tests/test_reports_export.py"
+     },
+     "id": "call_15",
+     "name": "write_file"
+    },
+    {
+     "arguments": {},
+     "id": "call_16",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "wrote tests/test_reports_export.py (1390 characters)",
+     "id": "call_15",
+     "is_error": false,
+     "name": "write_file"
+    },
+    {
+     "content": "...............................                                          [100%]\n31 passed in 1.10s",
+     "id": "call_16",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "All 31 tests pass, including the three new ones.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Added `reports.export_orders_csv(conn)` in `orderdesk/services/reports.py`, which returns the orders as CSV (`id,customer_id,status,total`, id order, newline-terminated, total as dollars with two decimals) via a new `money.format_dollars` helper, plus tests in `tests/test_reports_export.py`; all 31 tests pass."
+     },
+     "id": "call_17",
+     "name": "finish"
+    }
+   ],
+   "turn": 8
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_17",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 8
+  }
+ ],
+ "turns": 8,
+ "usage": {
+  "cache_read_tokens": 39970,
+  "cache_write_tokens": 7949,
+  "input_tokens": 18,
+  "output_tokens": 3538
+ },
+ "variant": "short"
+}

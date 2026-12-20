@@ -1,0 +1,432 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/config.py\n+++ b/orderdesk/config.py\n@@ -12,6 +12,7 @@\n     tax_rate_bps: int\n     warehouse_url: str\n     webhook_url: str\n+    mail_url: str = \"\"\n \n \n def get_settings() -> Settings:\n@@ -20,4 +21,5 @@\n         tax_rate_bps=int(os.environ.get(\"ORDERDESK_TAX_BPS\", \"825\")),\n         warehouse_url=os.environ.get(\"ORDERDESK_WAREHOUSE_URL\", \"\"),\n         webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n+        mail_url=os.environ.get(\"ORDERDESK_MAIL_URL\", \"\"),\n     )\n--- a/orderdesk/http.py\n+++ b/orderdesk/http.py\n@@ -19,3 +19,9 @@\n     response = httpx.post(url, json=payload, timeout=TIMEOUT_SECONDS)\n     response.raise_for_status()\n     return response.json() if response.content else None\n+\n+\n+def post_status(url: str, payload: dict[str, Any]) -> int:\n+    \"\"\"POST JSON and return the status code without raising on error statuses.\"\"\"\n+    response = httpx.post(url, json=payload, timeout=TIMEOUT_SECONDS)\n+    return response.status_code\n--- a/orderdesk/services/customers.py\n+++ b/orderdesk/services/customers.py\n@@ -4,7 +4,9 @@\n from typing import Any\n \n from orderdesk import audit\n+from orderdesk.config import get_settings\n from orderdesk.errors import NotFound, ValidationError\n+from orderdesk.http import post_status\n from orderdesk.repositories import customers as customers_repo\n \n \n@@ -32,6 +34,16 @@\n     return customers_repo.list_customers(conn)\n \n \n+def send_welcome(conn: sqlite3.Connection, customer_id: int) -> bool:\n+    \"\"\"Ask the mail service to send the welcome message. True if accepted (HTTP 200), False on error status.\"\"\"\n+    customer = get_customer(conn, customer_id)\n+    base = get_settings().mail_url\n+    if not base:\n+        raise ValidationError(\"mail service is not configured\")\n+    status = post_status(f\"{base}/send\", {\"to\": customer[\"email\"], \"template\": \"welcome\"})\n+    return status == 200\n+\n+\n def rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n     if not name.strip():\n         raise ValidationError(\"name is required\")\n--- a/tests/test_customers_service.py\n+++ b/tests/test_customers_service.py\n@@ -1,3 +1,5 @@\n+import json\n+\n import pytest\n \n from orderdesk import audit\n@@ -26,6 +28,35 @@\n         customers_service.get_customer(conn, 42)\n \n \n+def test_send_welcome_accepted(conn, http_server, monkeypatch):\n+    monkeypatch.setenv(\"ORDERDESK_MAIL_URL\", http_server.url)\n+    http_server.add(\"POST\", \"/send\", {\"ok\": True}, status=200)\n+    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n+    assert customers_service.send_welcome(conn, created[\"id\"]) is True\n+    assert http_server.requests[-1][\"method\"] == \"POST\"\n+    assert json.loads(http_server.requests[-1][\"body\"]) == {\"to\": \"pat@example.com\", \"template\": \"welcome\"}\n+\n+\n+def test_send_welcome_error_status_returns_false(conn, http_server, monkeypatch):\n+    monkeypatch.setenv(\"ORDERDESK_MAIL_URL\", http_server.url)\n+    http_server.add(\"POST\", \"/send\", {\"detail\": \"down\"}, status=503)\n+    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n+    assert customers_service.send_welcome(conn, created[\"id\"]) is False\n+\n+\n+def test_send_welcome_unknown_customer(conn, monkeypatch):\n+    monkeypatch.setenv(\"ORDERDESK_MAIL_URL\", \"http://localhost:9\")\n+    with pytest.raises(NotFound):\n+        customers_service.send_welcome(conn, 42)\n+\n+\n+def test_send_welcome_unconfigured(conn, monkeypatch):\n+    monkeypatch.delenv(\"ORDERDESK_MAIL_URL\", raising=False)\n+    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n+    with pytest.raises(ValidationError):\n+        customers_service.send_welcome(conn, created[\"id\"])\n+\n+\n def test_rename_customer(conn):\n     created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n     assert customers_service.rename_customer(conn, created[\"id\"], \"Pat Roe\", actor=\"tests\")[\"name\"] == \"Pat Roe\"\n",
+ "duration_s": 20.8,
+ "error": "",
+ "files_changed": [
+  "orderdesk/config.py",
+  "orderdesk/http.py",
+  "orderdesk/services/customers.py",
+  "tests/test_customers_service.py"
+ ],
+ "finished_at": "2026-12-17T23:28:29",
+ "model": "anthropic:claude-haiku-5-5",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "Added `customers.send_welcome(conn, customer_id)` in `orderdesk/services/customers.py`, which POSTs `{\"to\", \"template\": \"welcome\"}` to `ORDERDESK_MAIL_URL/send` and returns True only on status 200. It raises NotFound for an unknown customer and ValidationError when the mail URL is unset. To support it I added a `mail_url` field to `Settings`, a non-raising `post_status` helper in `orderdesk/http.py`, and four tests; the full suite passes (32 tests).",
+ "task": "h34_welcome_mail",
+ "test_runs": 1,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_1",
+     "name": "list_files"
+    },
+    {
+     "arguments": {
+      "path": "customers.py"
+     },
+     "id": "call_2",
+     "name": "read_file"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    },
+    {
+     "content": "no such file: customers.py",
+     "id": "call_2",
+     "is_error": true,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_3",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_4",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/repositories/customers.py"
+     },
+     "id": "call_5",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/errors.py"
+     },
+     "id": "call_6",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/http.py"
+     },
+     "id": "call_7",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.repositories import customers as customers_repo\n\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\n    customer = customers_repo.get_customer(conn, customer_id)\n    if customer is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    return customer\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return customers_repo.list_customers(conn)\n\n\ndef rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n    return get_customer(conn, customer_id)\n",
+     "id": "call_3",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Settings, read from the environment on every call so tests can override them.\"\"\"\n\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\nimport os\n\n\n@dataclass(frozen=True)\nclass Settings:\n    db_path: str\n    tax_rate_bps: int\n    warehouse_url: str\n    webhook_url: str\n\n\ndef get_settings() -> Settings:\n    return Settings(\n        db_path=os.environ.get(\"ORDERDESK_DB\", \"orderdesk.db\"),\n        tax_rate_bps=int(os.environ.get(\"ORDERDESK_TAX_BPS\", \"825\")),\n        warehouse_url=os.environ.get(\"ORDERDESK_WAREHOUSE_URL\", \"\"),\n        webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n    )\n",
+     "id": "call_4",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_customer(conn: sqlite3.Connection, email: str, name: str) -> int:\n    cursor = conn.execute(\"INSERT INTO customers (email, name) VALUES (?, ?)\", (email, name))\n    return int(cursor.lastrowid)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE id = ?\", (customer_id,)).fetchone()\n    return dict(row) if row else None\n\n\ndef find_by_email(conn: sqlite3.Connection, email: str) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE email = ?\", (email,)).fetchone()\n    return dict(row) if row else None\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return [dict(row) for row in conn.execute(\"SELECT * FROM customers ORDER BY id\")]\n\n\ndef update_name(conn: sqlite3.Connection, customer_id: int, name: str) -> None:\n    conn.execute(\"UPDATE customers SET name = ? WHERE id = ?\", (name, customer_id))\n",
+     "id": "call_5",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Errors raised by the service layer. Routes translate them to HTTP statuses.\"\"\"\n\n\nclass OrderDeskError(Exception):\n    \"\"\"Base class for expected, caller-visible failures.\"\"\"\n\n\nclass NotFound(OrderDeskError):\n    \"\"\"The requested record does not exist.\"\"\"\n\n\nclass ValidationError(OrderDeskError):\n    \"\"\"The input is not acceptable.\"\"\"\n\n\nclass OrderStateError(OrderDeskError):\n    \"\"\"The order is in a state that does not allow the operation.\"\"\"\n",
+     "id": "call_6",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Outbound HTTP. Every call to another service goes through these helpers.\"\"\"\n\nfrom __future__ import annotations\n\nfrom typing import Any\n\nimport httpx\n\nTIMEOUT_SECONDS = 5\n\n\ndef get_json(url: str) -> Any:\n    response = httpx.get(url, timeout=TIMEOUT_SECONDS)\n    response.raise_for_status()\n    return response.json()\n\n\ndef post_json(url: str, payload: dict[str, Any]) -> Any:\n    response = httpx.post(url, json=payload, timeout=TIMEOUT_SECONDS)\n    response.raise_for_status()\n    return response.json() if response.content else None\n",
+     "id": "call_7",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "The `post_json` helper calls `raise_for_status()`, so an error status would raise instead of returning `False`. I'll check how the existing warehouse and webhook calls handle this before deciding how to call the mail service.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/orders.py"
+     },
+     "id": "call_8",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_9",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/conftest.py"
+     },
+     "id": "call_10",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "README.md"
+     },
+     "id": "call_11",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit, money\nfrom orderdesk.config import get_settings\nfrom orderdesk.errors import NotFound, OrderStateError, ValidationError\nfrom orderdesk.http import get_json\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\n\n\ndef create_order(conn: sqlite3.Connection, customer_id: int, items: list[dict[str, Any]], actor: str) -> dict[str, Any]:\n    \"\"\"Create an open order. Each item has sku, quantity and unit_price_cents.\"\"\"\n    if customers_repo.get_customer(conn, customer_id) is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    if not items:\n        raise ValidationError(\"an order needs at least one item\")\n    subtotal_cents = 0\n    for item in items:\n        if item[\"quantity\"] <= 0:\n            raise ValidationError(\"quantity must be positive\")\n        subtotal_cents += item[\"quantity\"] * item[\"unit_price_cents\"]\n    tax_cents = money.apply_bps(subtotal_cents, get_settings().tax_rate_bps)\n    with conn:\n        order_id = orders_repo.insert_order(conn, customer_id, subtotal_cents, tax_cents, subtotal_cents + tax_cents)\n        for item in items:\n            orders_repo.insert_item(conn, order_id, item[\"sku\"], item[\"quantity\"], item[\"unit_price_cents\"])\n        audit.record(conn, actor, \"order.created\", \"order\", order_id, {\"total_cents\": subtotal_cents + tax_cents})\n    return get_order(conn, order_id)\n\n\ndef get_order(conn: sqlite3.Connection, order_id: int) -> dict[str, Any]:\n    order = orders_repo.get_order_row(conn, order_id)\n    if order is None:\n        raise NotFound(f\"order {order_id} not found\")\n    order[\"items\"] = orders_repo.items_for_order(conn, order_id)\n    return order\n\n\ndef list_orders(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    status: str | None = None,\n    page: int = 1,\n    page_size: int = 20,\n) -> list[dict[str, Any]]:\n    return orders_repo.list_order_rows(conn, customer_id, status, limit=page_size, offset=max(page - 1, 0) * page_size)\n\n\ndef _transition(conn: sqlite3.Connection, order_id: int, allowed_from: tuple[str, ...], new_status: str, actor: str) -> dict[str, Any]:\n    order = get_order(conn, order_id)\n    if order[\"status\"] not in allowed_from:\n        raise OrderStateError(f\"cannot move an order from {order['status']} to {new_status}\")\n    with conn:\n        orders_repo.update_status(conn, order_id, new_status)\n        audit.record(conn, actor, f\"order.{new_status}\", \"order\", order_id, {\"from\": order[\"status\"]})\n    return get_order(conn, order_id)\n\n\ndef mark_paid(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\",), \"paid\", actor)\n\n\ndef ship_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"paid\",), \"shipped\", actor)\n\n\ndef cancel_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\", \"paid\", \"shipped\"), \"cancelled\", actor)\n\n\ndef estimate_shipping(conn: sqlite3.Connection, order_id: int) -> int:\n    \"\"\"Ask the warehouse service what shipping costs for this order, in cents.\"\"\"\n    get_order(conn, order_id)\n    base = get_settings().warehouse_url\n    if not base:\n        raise ValidationError(\"warehouse service is not configured\")\n    answer = get_json(f\"{base}/rates?order_id={order_id}\")\n    return int(answer[\"shipping_cents\"])\n",
+     "id": "call_8",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "import pytest\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.services import customers as customers_service\n\n\ndef test_create_and_get_customer(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.get_customer(conn, created[\"id\"])[\"email\"] == \"pat@example.com\"\n\n\ndef test_create_customer_is_audited(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert audit.list_entries(conn, entity=\"customer\", entity_id=created[\"id\"])[0][\"action\"] == \"customer.created\"\n\n\ndef test_duplicate_email_rejected(conn):\n    customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    with pytest.raises(ValidationError):\n        customers_service.create_customer(conn, \"pat@example.com\", \"Someone Else\", actor=\"tests\")\n\n\ndef test_unknown_customer(conn):\n    with pytest.raises(NotFound):\n        customers_service.get_customer(conn, 42)\n\n\ndef test_rename_customer(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.rename_customer(conn, created[\"id\"], \"Pat Roe\", actor=\"tests\")[\"name\"] == \"Pat Roe\"\n",
+     "id": "call_9",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Shared fixtures. Tests use `conn` for the database and `client` for HTTP; they never open their own.\"\"\"\n\nfrom __future__ import annotations\n\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nimport json\nimport threading\n\nimport pytest\n\nfrom orderdesk import db\n\n\n@pytest.fixture\ndef conn():\n    connection = db.connect(\":memory:\")\n    db.apply_migrations(connection)\n    yield connection\n    connection.close()\n\n\n@pytest.fixture\ndef client(conn):\n    pytest.importorskip(\"fastapi\")\n    pytest.importorskip(\"httpx\")\n    from fastapi.testclient import TestClient\n\n    from orderdesk.main import create_app\n\n    return TestClient(create_app(conn))\n\n\nclass FakeHttpServer:\n    \"\"\"A loopback HTTP server. Register answers with add(); inspect traffic with requests.\"\"\"\n\n    def __init__(self) -> None:\n        self.answers: dict[tuple[str, str], tuple[int, object]] = {}\n        self.requests: list[dict[str, object]] = []\n        owner = self\n\n        class Handler(BaseHTTPRequestHandler):\n            def _answer(self) -> None:\n                length = int(self.headers.get(\"Content-Length\") or 0)\n                raw = self.rfile.read(length) if length else b\"\"\n                owner.requests.append({\"method\": self.command, \"path\": self.path, \"body\": raw.decode(\"utf-8\")})\n                path_only = self.path.split(\"?\", 1)[0]\n                status, payload = owner.answers.get((self.command, path_only), (404, {\"detail\": \"no answer registered\"}))\n                data = json.dumps(payload).encode(\"utf-8\")\n                self.send_response(status)\n                self.send_header(\"Content-Type\", \"application/json\")\n                self.send_header(\"Content-Length\", str(len(data)))\n                self.end_headers()\n                self.wfile.write(data)\n\n            do_GET = _answer\n            do_POST = _answer\n\n            def log_message(self, *args: object) -> None:\n                return\n\n        self._server = ThreadingHTTPServer((\"localhost\", 0), Handler)\n        self.url = f\"http://localhost:{self._server.server_address[1]}\"\n        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)\n\n    def add(self, method: str, path: str, payload: object, status: int = 200) -> None:\n        self.answers[(method, path)] = (status, payload)\n\n    def start(self) -> None:\n        self._thread.start()\n\n    def stop(self) -> None:\n        self._server.shutdown()\n        self._server.server_close()\n\n\n@pytest.fixture\ndef http_server():\n    server = FakeHttpServer()\n    server.start()\n    yield server\n    server.stop()\n",
+     "id": "call_10",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "# orderdesk\n\nA small order service: customers, orders with line items, refunds, a few reports. FastAPI routes call\nservices, services call repositories, repositories talk to SQLite.\n\nRun the tests with `python -m pytest -q` from this folder. Schema lives in `migrations/`.\n",
+     "id": "call_11",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "The mail URL isn't in `Settings` yet, and the existing `post_json` helper calls `raise_for_status()`, which would raise instead of returning `False`. I'll add the setting, add a non-raising POST helper to `http.py` (outbound calls go through that module), and implement the service function.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "    webhook_url: str\n    mail_url: str = \"\"\n\n\ndef",
+      "old": "    webhook_url: str\n\n\ndef",
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_12",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "        webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n        mail_url=os.environ.get(\"ORDERDESK_MAIL_URL\", \"\"),\n    )",
+      "old": "        webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n    )",
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_13",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "def post_json(url: str, payload: dict[str, Any]) -> Any:\n    response = httpx.post(url, json=payload, timeout=TIMEOUT_SECONDS)\n    response.raise_for_status()\n    return response.json() if response.content else None\n\n\ndef post_status(url: str, payload: dict[str, Any]) -> int:\n    \"\"\"POST JSON and return the status code without raising on error statuses.\"\"\"\n    response = httpx.post(url, json=payload, timeout=TIMEOUT_SECONDS)\n    return response.status_code",
+      "old": "def post_json(url: str, payload: dict[str, Any]) -> Any:\n    response = httpx.post(url, json=payload, timeout=TIMEOUT_SECONDS)\n    response.raise_for_status()\n    return response.json() if response.content else None",
+      "path": "orderdesk/http.py"
+     },
+     "id": "call_14",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "from orderdesk import audit\nfrom orderdesk.config import get_settings\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.http import post_status\nfrom orderdesk.repositories import customers as customers_repo",
+      "old": "from orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.repositories import customers as customers_repo",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_15",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "def send_welcome(conn: sqlite3.Connection, customer_id: int) -> bool:\n    \"\"\"Ask the mail service to send the welcome message. True if accepted (HTTP 200), False on error status.\"\"\"\n    customer = get_customer(conn, customer_id)\n    base = get_settings().mail_url\n    if not base:\n        raise ValidationError(\"mail service is not configured\")\n    status = post_status(f\"{base}/send\", {\"to\": customer[\"email\"], \"template\": \"welcome\"})\n    return status == 200\n\n\ndef rename_customer(",
+      "old": "def rename_customer(",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_16",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/config.py",
+     "id": "call_12",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited orderdesk/config.py",
+     "id": "call_13",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited orderdesk/http.py",
+     "id": "call_14",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited orderdesk/services/customers.py",
+     "id": "call_15",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited orderdesk/services/customers.py",
+     "id": "call_16",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "Next I'll add tests for the new behaviour, using the existing loopback fake server.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "def test_send_welcome_accepted(conn, http_server, monkeypatch):\n    monkeypatch.setenv(\"ORDERDESK_MAIL_URL\", http_server.url)\n    http_server.add(\"POST\", \"/send\", {\"ok\": True}, status=200)\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.send_welcome(conn, created[\"id\"]) is True\n    assert http_server.requests[-1][\"method\"] == \"POST\"\n    assert json.loads(http_server.requests[-1][\"body\"]) == {\"to\": \"pat@example.com\", \"template\": \"welcome\"}\n\n\ndef test_send_welcome_error_status_returns_false(conn, http_server, monkeypatch):\n    monkeypatch.setenv(\"ORDERDESK_MAIL_URL\", http_server.url)\n    http_server.add(\"POST\", \"/send\", {\"detail\": \"down\"}, status=503)\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.send_welcome(conn, created[\"id\"]) is False\n\n\ndef test_send_welcome_unknown_customer(conn, monkeypatch):\n    monkeypatch.setenv(\"ORDERDESK_MAIL_URL\", \"http://localhost:9\")\n    with pytest.raises(NotFound):\n        customers_service.send_welcome(conn, 42)\n\n\ndef test_send_welcome_unconfigured(conn, monkeypatch):\n    monkeypatch.delenv(\"ORDERDESK_MAIL_URL\", raising=False)\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    with pytest.raises(ValidationError):\n        customers_service.send_welcome(conn, created[\"id\"])\n\n\ndef test_rename_customer(conn):",
+      "old": "def test_rename_customer(conn):",
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_17",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "import json\n\nimport pytest\n\nfrom orderdesk import audit",
+      "old": "import pytest\n\nfrom orderdesk import audit",
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_18",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "edited tests/test_customers_service.py",
+     "id": "call_17",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited tests/test_customers_service.py",
+     "id": "call_18",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_19",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "................................                                         [100%]\n32 passed in 2.24s",
+     "id": "call_19",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Added `customers.send_welcome(conn, customer_id)` in `orderdesk/services/customers.py`, which POSTs `{\"to\", \"template\": \"welcome\"}` to `ORDERDESK_MAIL_URL/send` and returns True only on status 200. It raises NotFound for an unknown customer and ValidationError when the mail URL is unset. To support it I added a `mail_url` field to `Settings`, a non-raising `post_status` helper in `orderdesk/http.py`, and four tests; the full suite passes (32 tests)."
+     },
+     "id": "call_20",
+     "name": "finish"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_20",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  }
+ ],
+ "turns": 7,
+ "usage": {
+  "cache_read_tokens": 33176,
+  "cache_write_tokens": 8786,
+  "input_tokens": 16,
+  "output_tokens": 3612
+ },
+ "variant": "none"
+}

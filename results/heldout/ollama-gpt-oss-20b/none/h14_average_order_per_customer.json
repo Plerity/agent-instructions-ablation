@@ -1,0 +1,298 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [
+    "[tests] tests/: no new test function was added under tests/"
+   ],
+   "passed": false
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/services/reports.py\n+++ b/orderdesk/services/reports.py\n@@ -18,9 +18,19 @@\n def top_customers(conn: sqlite3.Connection, limit: int = 5) -> list[dict[str, Any]]:\n     \"\"\"Customers ranked by the sum of their paid and shipped order totals.\"\"\"\n     rows = conn.execute(\n-        \"SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents \"\n+        \"SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents, COUNT(o.id) AS order_count \"\n         \"FROM customers c JOIN orders o ON o.customer_id = c.id \"\n         \"WHERE o.status IN ('paid', 'shipped') GROUP BY c.id ORDER BY spent_cents DESC, c.id LIMIT ?\",\n         (limit,),\n     )\n-    return [dict(row) for row in rows]\n+    result = []\n+    for row in rows:\n+        data = dict(row)\n+        order_count = data.get(\"order_count\", 0)\n+        if order_count:\n+            avg = round(data[\"spent_cents\"] / order_count + 0.5)\n+        else:\n+            avg = 0\n+        data[\"average_order_cents\"] = int(avg)\n+        result.append(data)\n+    return result\n",
+ "duration_s": 50.2,
+ "error": "",
+ "files_changed": [
+  "orderdesk/services/reports.py"
+ ],
+ "finished_at": "2026-12-17T23:29:01",
+ "model": "ollama:gpt-oss:20b",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "Implemented average_order_cents field in top_customers report.",
+ "task": "h14_average_order_per_customer",
+ "test_runs": 1,
+ "tests": {
+  "acceptance_passed": false,
+  "acceptance_tail": ".F.                                                                      [100%]\n=================================== FAILURES ===================================\n_______________________ test_average_ignores_open_orders _______________________\ntests/task_acceptance_test.py:24: in test_average_ignores_open_orders\n    assert row[\"average_order_cents\"] == 1083\nE   assert 1084 == 1083\n=========================== short test summary info ============================\nFAILED tests/task_acceptance_test.py::test_average_ignores_open_orders - asse...\n1 failed, 2 passed in 0.12s\n",
+  "success": false,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "depth": 3,
+      "path": ""
+     },
+     "id": "call_1",
+     "name": "list_files"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 400,
+      "line_start": 1,
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_1",
+     "name": "open_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "unknown tool 'open_file'; the tools are list_files, read_file, write_file, edit_file, run_tests, finish",
+     "id": "call_1",
+     "is_error": true,
+     "name": "open_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Read-only reports.\"\"\"\n\nfrom __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef daily_revenue_cents(conn: sqlite3.Connection, day: str) -> int:\n    \"\"\"Sum of order totals created on the given day (YYYY-MM-DD) that are no longer open.\"\"\"\n    row = conn.execute(\n        \"SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE date(created_at) = ? AND status != 'open'\",\n        (day,),\n    ).fetchone()\n    return int(row[0])\n\n\ndef top_customers(conn: sqlite3.Connection, limit: int = 5) -> list[dict[str, Any]]:\n    \"\"\"Customers ranked by the sum of their paid and shipped order totals.\"\"\"\n    rows = conn.execute(\n        \"SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents \"\n        \"FROM customers c JOIN orders o ON o.customer_id = c.id \"\n        \"WHERE o.status IN ('paid', 'shipped') GROUP BY c.id ORDER BY spent_cents DESC, c.id LIMIT ?\",\n        (limit,),\n    )\n    return [dict(row) for row in rows]\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "Need to add average_order_cents field: spent_cents / count of paid/shipped orders, rounded half up to whole cent. We need count. Modify query to include COUNT(o.id) as order_count. Then compute average in Python. Let's edit file.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents, COUNT(o.id) AS order_count ",
+      "old": "SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents ",
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/reports.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "    return [dict(row) for row in rows]",
+      "old": "    return [dict(row) for row in rows]",
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/reports.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "    result = []\n    for row in rows:\n        data = dict(row)\n        order_count = data.get(\"order_count\", 0)\n        if order_count:\n            avg = round(data[\"spent_cents\"] / order_count + 0.5)\n        else:\n            avg = 0\n        data[\"average_order_cents\"] = int(avg)\n        result.append(data)\n    return result",
+      "old": "    return [dict(row) for row in rows]",
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/reports.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "............................                                             [100%]\n28 passed in 1.18s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "Added `average_order_cents` to each top customer row, computing it from spent cents and order count.",
+   "tool_calls": [],
+   "turn": 8
+  },
+  {
+   "role": "user",
+   "text": "Use the tools to continue, or call `finish` if you are done.",
+   "turn": 8
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Implemented average_order_cents field in top_customers report."
+     },
+     "id": "call_1",
+     "name": "finish"
+    }
+   ],
+   "turn": 9
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_1",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 9
+  }
+ ],
+ "turns": 9,
+ "usage": {
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "input_tokens": 10495,
+  "output_tokens": 533
+ },
+ "variant": "none"
+}

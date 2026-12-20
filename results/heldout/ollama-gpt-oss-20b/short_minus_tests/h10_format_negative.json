@@ -1,0 +1,215 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [
+    "[tests] tests/: no new test function was added under tests/"
+   ],
+   "passed": false
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/money.py\n+++ b/orderdesk/money.py\n@@ -5,8 +5,13 @@\n \n def format_cents(cents: int) -> str:\n     \"\"\"Render cents as dollars, for example 1234 becomes \"$12.34\".\"\"\"\n+    if cents < 0:\n+        sign = \"-\"\n+        cents = -cents\n+    else:\n+        sign = \"\"\n     dollars, rest = divmod(cents, 100)\n-    return f\"${dollars}.{rest:02d}\"\n+    return f\"{sign}${dollars}.{rest:02d}\"\n \n \n def round_div(numerator: int, denominator: int) -> int:\n",
+ "duration_s": 13.8,
+ "error": "",
+ "files_changed": [
+  "orderdesk/money.py"
+ ],
+ "finished_at": "2026-12-18T01:01:36",
+ "model": "ollama:gpt-oss:20b",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "Fixed negative cents formatting in orderdesk/money.py",
+ "task": "h10_format_negative",
+ "test_runs": 2,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 400,
+      "line_start": 1,
+      "path": "orderdesk/money.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Money helpers. Amounts are integer cents; rates are integer basis points.\"\"\"\n\nfrom __future__ import annotations\n\n\ndef format_cents(cents: int) -> str:\n    \"\"\"Render cents as dollars, for example 1234 becomes \"$12.34\".\"\"\"\n    dollars, rest = divmod(cents, 100)\n    return f\"${dollars}.{rest:02d}\"\n\n\ndef round_div(numerator: int, denominator: int) -> int:\n    \"\"\"Integer division rounded half up, for a non-negative numerator.\"\"\"\n    return (2 * numerator + denominator) // (2 * denominator)\n\n\ndef apply_bps(cents: int, bps: int) -> int:\n    \"\"\"Return cents * bps / 10000, rounded half up.\"\"\"\n    return round_div(cents * bps, 10_000)\n\n\ndef split_evenly(total_cents: int, parts: int) -> list[int]:\n    \"\"\"Split an amount into the given number of parts that add up to the amount.\"\"\"\n    if parts <= 0:\n        raise ValueError(\"parts must be positive\")\n    base = total_cents // parts\n    return [base] * parts\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": ""
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "............................                                             [100%]\n28 passed in 1.16s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "    if cents < 0:\n        sign = \"-\"\n        cents = -cents\n    else:\n        sign = \"\"\n    dollars, rest = divmod(cents, 100)\n    return f\"{sign}${dollars}.{rest:02d}\"\n",
+      "old": "    dollars, rest = divmod(cents, 100)\n    return f\"${dollars}.{rest:02d}\"\n",
+      "path": "orderdesk/money.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/money.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": ""
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "............................                                             [100%]\n28 passed in 1.10s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "{\"summary\":\"Fixed negative cents formatting in orderdesk/money.py\"}",
+   "tool_calls": [],
+   "turn": 5
+  },
+  {
+   "role": "user",
+   "text": "Use the tools to continue, or call `finish` if you are done.",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Fixed negative cents formatting in orderdesk/money.py"
+     },
+     "id": "call_1",
+     "name": "finish"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_1",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  }
+ ],
+ "turns": 6,
+ "usage": {
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "input_tokens": 6157,
+  "output_tokens": 408
+ },
+ "variant": "short_minus_tests"
+}

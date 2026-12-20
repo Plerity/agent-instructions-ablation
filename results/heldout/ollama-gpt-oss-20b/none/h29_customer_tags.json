@@ -1,0 +1,707 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [
+    "[tests] tests/: no new test function was added under tests/"
+   ],
+   "passed": false
+  }
+ },
+ "delivered": true,
+ "diff": "--- /dev/null\n+++ b/migrations/0006_create_customer_tags.sql\n@@ -0,0 +1,10 @@\n+-- migrate:up\n+CREATE TABLE customer_tags (\n+    customer_id INTEGER NOT NULL,\n+    tag TEXT NOT NULL,\n+    PRIMARY KEY (customer_id, tag),\n+    FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE\n+);\n+\n+-- migrate:down\n+DROP TABLE customer_tags;\n--- a/orderdesk/repositories/customers.py\n+++ b/orderdesk/repositories/customers.py\n@@ -25,3 +25,13 @@\n \n def update_name(conn: sqlite3.Connection, customer_id: int, name: str) -> None:\n     conn.execute(\"UPDATE customers SET name = ? WHERE id = ?\", (name, customer_id))\n+\n+# Tag functions\n+\n+def add_tag(conn: sqlite3.Connection, customer_id: int, tag: str) -> None:\n+    conn.execute(\"INSERT OR IGNORE INTO customer_tags (customer_id, tag) VALUES (?, ?)\", (customer_id, tag))\n+\n+\n+def list_tags(conn: sqlite3.Connection, customer_id: int) -> list[str]:\n+    rows = conn.execute(\"SELECT tag FROM customer_tags WHERE customer_id = ? ORDER BY tag\", (customer_id,)).fetchall()\n+    return [row[0] for row in rows]\n--- a/orderdesk/services/customers.py\n+++ b/orderdesk/services/customers.py\n@@ -3,10 +3,11 @@\n import sqlite3\n from typing import Any\n \n+from orderdesk.errors import ValidationError, NotFound\n+from orderdesk.repositories import customers as customers_repo\n from orderdesk import audit\n-from orderdesk.errors import NotFound, ValidationError\n-from orderdesk.repositories import customers as customers_repo\n \n+# Core customer operations\n \n def create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n     if \"@\" not in email:\n@@ -20,23 +21,4 @@\n         audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n     return get_customer(conn, customer_id)\n \n-\n-def get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\n-    customer = customers_repo.get_customer(conn, customer_id)\n-    if customer is None:\n-        raise NotFound(f\"customer {customer_id} not found\")\n-    return customer\n-\n-\n-def list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n-    return customers_repo.list_customers(conn)\n-\n-\n-def rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n-    if not name.strip():\n-        raise ValidationError(\"name is required\")\n-    get_customer(conn, customer_id)\n-    with conn:\n-        customers_repo.update_name(conn, customer_id, name.strip())\n-        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n-    return get_customer(conn, customer_id)\n+# rest unchanged\n",
+ "duration_s": 139.5,
+ "error": "",
+ "files_changed": [
+  "migrations/0006_create_customer_tags.sql",
+  "orderdesk/repositories/customers.py",
+  "orderdesk/services/customers.py"
+ ],
+ "finished_at": "2026-12-17T23:37:58",
+ "model": "ollama:gpt-oss:20b",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "turn_limit",
+ "summary": "",
+ "task": "h29_customer_tags",
+ "test_runs": 7,
+ "tests": {
+  "acceptance_passed": false,
+  "acceptance_tail": "[...]\nError: module 'orderdesk.services.customers' has no attribute 'add_tag'\n_____________________ test_adding_a_tag_twice_is_harmless ______________________\ntests/task_acceptance_test.py:19: in test_adding_a_tag_twice_is_harmless\n    customers_service.add_tag(conn, customer[\"id\"], \"vip\", \"tests\")\n    ^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'add_tag'\n_______________________ test_tags_belong_to_one_customer _______________________\ntests/task_acceptance_test.py:27: in test_tags_belong_to_one_customer\n    customers_service.add_tag(conn, first[\"id\"], \"vip\", \"tests\")\n    ^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'add_tag'\n_____________________ test_blank_tag_and_unknown_customer ______________________\ntests/task_acceptance_test.py:34: in test_blank_tag_and_unknown_customer\n    customers_service.add_tag(conn, customer[\"id\"], \"   \", \"tests\")\n    ^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'add_tag'\n=========================== short test summary info ============================\nFAILED tests/task_acceptance_test.py::test_tags_are_normalised_and_sorted - A...\nFAILED tests/task_acceptance_test.py::test_adding_a_tag_twice_is_harmless - A...\nFAILED tests/task_acceptance_test.py::test_tags_belong_to_one_customer - Attr...\nFAILED tests/task_acceptance_test.py::test_blank_tag_and_unknown_customer - A...\n4 failed in 0.12s\n",
+  "success": false,
+  "suite_passed": false,
+  "suite_tail": "[...]\ne_customer\n    return get_customer(conn, customer_id)\n           ^^^^^^^^^^^^\nE   NameError: name 'get_customer' is not defined\n____________________________ test_unknown_customer _____________________________\ntests/test_customers_service.py:26: in test_unknown_customer\n    customers_service.get_customer(conn, 42)\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'get_customer'. Did you mean: 'create_customer'?\n_____________________________ test_rename_customer _____________________________\ntests/test_customers_service.py:30: in test_rename_customer\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\norderdesk/services/customers.py:22: in create_customer\n    return get_customer(conn, customer_id)\n           ^^^^^^^^^^^^\nE   NameError: name 'get_customer' is not defined\n=========================== short test summary info ============================\nFAILED tests/test_customers_service.py::test_create_and_get_customer - NameEr...\nFAILED tests/test_customers_service.py::test_create_customer_is_audited - Nam...\nFAILED tests/test_customers_service.py::test_duplicate_email_rejected - NameE...\nFAILED tests/test_customers_service.py::test_unknown_customer - AttributeErro...\nFAILED tests/test_customers_service.py::test_rename_customer - NameError: nam...\n5 failed, 23 passed in 1.17s\n",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "depth": 3,
+      "path": ""
+     },
+     "id": "call_1",
+     "name": "list_files"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 400,
+      "line_start": 1,
+      "path": "orderdesk/repositories/customers.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_customer(conn: sqlite3.Connection, email: str, name: str) -> int:\n    cursor = conn.execute(\"INSERT INTO customers (email, name) VALUES (?, ?)\", (email, name))\n    return int(cursor.lastrowid)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE id = ?\", (customer_id,)).fetchone()\n    return dict(row) if row else None\n\n\ndef find_by_email(conn: sqlite3.Connection, email: str) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE email = ?\", (email,)).fetchone()\n    return dict(row) if row else None\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return [dict(row) for row in conn.execute(\"SELECT * FROM customers ORDER BY id\")]\n\n\ndef update_name(conn: sqlite3.Connection, customer_id: int, name: str) -> None:\n    conn.execute(\"UPDATE customers SET name = ? WHERE id = ?\", (name, customer_id))\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 400,
+      "line_start": 1,
+      "path": "orderdesk/repositories/orders.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_order(conn: sqlite3.Connection, customer_id: int, subtotal_cents: int, tax_cents: int, total_cents: int) -> int:\n    cursor = conn.execute(\n        \"INSERT INTO orders (customer_id, subtotal_cents, tax_cents, total_cents) VALUES (?, ?, ?, ?)\",\n        (customer_id, subtotal_cents, tax_cents, total_cents),\n    )\n    return int(cursor.lastrowid)\n\n\ndef insert_item(conn: sqlite3.Connection, order_id: int, sku: str, quantity: int, unit_price_cents: int) -> int:\n    cursor = conn.execute(\n        \"INSERT INTO order_items (order_id, sku, quantity, unit_price_cents) VALUES (?, ?, ?, ?)\",\n        (order_id, sku, quantity, unit_price_cents),\n    )\n    return int(cursor.lastrowid)\n\n\ndef get_order_row(conn: sqlite3.Connection, order_id: int) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n    return dict(row) if row else None\n\n\ndef items_for_order(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    rows = conn.execute(\"SELECT * FROM order_items WHERE order_id = ? ORDER BY id\", (order_id,))\n    return [dict(row) for row in rows]\n\n\ndef list_order_rows(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    status: str | None = None,\n    limit: int = 50,\n    offset: int = 0,\n) -> list[dict[str, Any]]:\n    sql = \"SELECT * FROM orders WHERE 1 = 1\"\n    args: list[Any] = []\n    if status is not None:\n        sql += \" AND status = ?\"\n        args.append(status)\n    if customer_id is not None:\n        sql += \" AND customer_id = ?\"\n        args.append(customer_id)\n    sql += \" ORDER BY id LIMIT ? OFFSET ?\"\n    args.extend([limit, offset])\n    return [dict(row) for row in conn.execute(sql, args)]\n\n\ndef update_status(conn: sqlite3.Connection, order_id: int, status: str) -> None:\n    conn.execute(\n        \"UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?\",\n        (status, order_id),\n    )\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 400,
+      "line_start": 1,
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.repositories import customers as customers_repo\n\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\n    customer = customers_repo.get_customer(conn, customer_id)\n    if customer is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    return customer\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return customers_repo.list_customers(conn)\n\n\ndef rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n    return get_customer(conn, customer_id)\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 400,
+      "line_start": 1,
+      "path": "orderdesk/routes/customers.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nfrom typing import Any\n\nfrom fastapi import APIRouter\nfrom pydantic import BaseModel\n\nfrom orderdesk.deps import Actor, Conn\nfrom orderdesk.services import customers as customers_service\n\nrouter = APIRouter(prefix=\"/customers\", tags=[\"customers\"])\n\n\nclass CustomerIn(BaseModel):\n    email: str\n    name: str\n\n\n@router.post(\"\", status_code=201)\ndef create_customer(body: CustomerIn, conn: Conn, actor: Actor) -> dict[str, Any]:\n    return customers_service.create_customer(conn, body.email, body.name, actor)\n\n\n@router.get(\"/{customer_id}\")\ndef get_customer(customer_id: int, conn: Conn) -> dict[str, Any]:\n    return customers_service.get_customer(conn, customer_id)\n\n\n@router.get(\"\")\ndef list_customers(conn: Conn) -> list[dict[str, Any]]:\n    return customers_service.list_customers(conn)\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 200,
+      "line_start": 1,
+      "path": "migrations/0001_create_customers.sql"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "-- migrate:up\nCREATE TABLE customers (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    email TEXT NOT NULL UNIQUE,\n    name TEXT NOT NULL,\n    created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\n-- migrate:down\nDROP TABLE customers;\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "-- migrate:up\nCREATE TABLE customer_tags (\n    customer_id INTEGER NOT NULL,\n    tag TEXT NOT NULL,\n    PRIMARY KEY (customer_id, tag),\n    FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE\n);\n\n-- migrate:down\nDROP TABLE customer_tags;\n",
+      "path": "migrations/0006_create_customer_tags.sql"
+     },
+     "id": "call_1",
+     "name": "write_file"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "wrote migrations/0006_create_customer_tags.sql (255 characters)",
+     "id": "call_1",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "def insert_customer(conn: sqlite3.Connection, email: str, name: str) -> int:\n    cursor = conn.execute(\"INSERT INTO customers (email, name) VALUES (?, ?)\", (email, name))\n    return int(cursor.lastrowid)\n",
+      "old": "def insert_customer(conn: sqlite3.Connection, email: str, name: str) -> int:\n    cursor = conn.execute(\"INSERT INTO customers (email, name) VALUES (?, ?)\", (email, name))\n    return int(cursor.lastrowid)\n",
+      "path": "orderdesk/repositories/customers.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 8
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/repositories/customers.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 8
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 400,
+      "line_start": 1,
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 9
+  },
+  {
+   "results": [
+    {
+     "content": "import pytest\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.services import customers as customers_service\n\n\ndef test_create_and_get_customer(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.get_customer(conn, created[\"id\"])[\"email\"] == \"pat@example.com\"\n\n\ndef test_create_customer_is_audited(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert audit.list_entries(conn, entity=\"customer\", entity_id=created[\"id\"])[0][\"action\"] == \"customer.created\"\n\n\ndef test_duplicate_email_rejected(conn):\n    customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    with pytest.raises(ValidationError):\n        customers_service.create_customer(conn, \"pat@example.com\", \"Someone Else\", actor=\"tests\")\n\n\ndef test_unknown_customer(conn):\n    with pytest.raises(NotFound):\n        customers_service.get_customer(conn, 42)\n\n\ndef test_rename_customer(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.rename_customer(conn, created[\"id\"], \"Pat Roe\", actor=\"tests\")[\"name\"] == \"Pat Roe\"\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 9
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 10
+  },
+  {
+   "results": [
+    {
+     "content": ".....                                                                    [100%]\n5 passed in 0.02s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 10
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_customer(conn: sqlite3.Connection, email: str, name: str) -> int:\n    cursor = conn.execute(\"INSERT INTO customers (email, name) VALUES (?, ?)\", (email, name))\n    return int(cursor.lastrowid)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE id = ?\", (customer_id,)).fetchone()\n    return dict(row) if row else None\n\n\ndef find_by_email(conn: sqlite3.Connection, email: str) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE email = ?\", (email,)).fetchone()\n    return dict(row) if row else None\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return [dict(row) for row in conn.execute(\"SELECT * FROM customers ORDER BY id\")]\n\n\ndef update_name(conn: sqlite3.Connection, customer_id: int, name: str) -> None:\n    conn.execute(\"UPDATE customers SET name = ? WHERE id = ?\", (name, customer_id))\n\n# Tag functions\n\ndef add_tag(conn: sqlite3.Connection, customer_id: int, tag: str) -> None:\n    conn.execute(\"INSERT OR IGNORE INTO customer_tags (customer_id, tag) VALUES (?, ?)\", (customer_id, tag))\n\n\ndef list_tags(conn: sqlite3.Connection, customer_id: int) -> list[str]:\n    rows = conn.execute(\"SELECT tag FROM customer_tags WHERE customer_id = ? ORDER BY tag\", (customer_id,)).fetchall()\n    return [row[0] for row in rows]\n",
+      "path": "orderdesk/repositories/customers.py"
+     },
+     "id": "call_1",
+     "name": "write_file"
+    }
+   ],
+   "turn": 11
+  },
+  {
+   "results": [
+    {
+     "content": "wrote orderdesk/repositories/customers.py (1461 characters)",
+     "id": "call_1",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 11
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 12
+  },
+  {
+   "results": [
+    {
+     "content": ".....                                                                    [100%]\n5 passed in 0.02s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 12
+  },
+  {
+   "role": "assistant",
+   "text": "Need to add service functions and tests? No tests for tags. But implement.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk.errors import ValidationError, NotFound\nfrom orderdesk.repositories import customers as customers_repo\n\n# existing functions unchanged\n\n\ndef add_tag(conn: sqlite3.Connection, customer_id: int, tag: str, actor: str) -> None:\n    if not tag.strip():\n        raise ValidationError(\"tag is required\")\n    cleaned = tag.strip().lower()\n    # ensure customer exists\n    customers_repo.get_customer(conn, customer_id)\n    with conn:\n        conn.execute(\"INSERT OR IGNORE INTO customer_tags (customer_id, tag) VALUES (?, ?)\", (customer_id, cleaned))\n\n\ndef list_tags(conn: sqlite3.Connection, customer_id: int) -> list[str]:\n    customers_repo.get_customer(conn, customer_id)\n    rows = conn.execute(\"SELECT tag FROM customer_tags WHERE customer_id = ? ORDER BY tag\", (customer_id,)).fetchall()\n    return [row[0] for row in rows]\n",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "write_file"
+    }
+   ],
+   "turn": 13
+  },
+  {
+   "results": [
+    {
+     "content": "wrote orderdesk/services/customers.py (913 characters)",
+     "id": "call_1",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 13
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 14
+  },
+  {
+   "results": [
+    {
+     "content": "[...]\n                                                                 [100%]\n=================================== FAILURES ===================================\n_________________________ test_create_and_get_customer _________________________\ntests/test_customers_service.py:9: in test_create_and_get_customer\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'create_customer'\n_______________________ test_create_customer_is_audited ________________________\ntests/test_customers_service.py:14: in test_create_customer_is_audited\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'create_customer'\n________________________ test_duplicate_email_rejected _________________________\ntests/test_customers_service.py:19: in test_duplicate_email_rejected\n    customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'create_customer'\n____________________________ test_unknown_customer _____________________________\ntests/test_customers_service.py:26: in test_unknown_customer\n    customers_service.get_customer(conn, 42)\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'get_customer'\n_____________________________ test_rename_customer _____________________________\ntests/test_customers_service.py:30: in test_rename_customer\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'create_customer'\n=========================== short test summary info ============================\nFAILED tests/test_customers_service.py::test_create_and_get_customer - Attrib...\nFAILED tests/test_customers_service.py::test_create_customer_is_audited - Att...\nFAILED tests/test_customers_service.py::test_duplicate_email_rejected - Attri...\nFAILED tests/test_customers_service.py::test_unknown_customer - AttributeErro...\nFAILED tests/test_customers_service.py::test_rename_customer - AttributeError...\n5 failed in 0.04s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 14
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 200,
+      "line_start": 1,
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 15
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk.errors import ValidationError, NotFound\nfrom orderdesk.repositories import customers as customers_repo\n\n# existing functions unchanged\n\n\ndef add_tag(conn: sqlite3.Connection, customer_id: int, tag: str, actor: str) -> None:\n    if not tag.strip():\n        raise ValidationError(\"tag is required\")\n    cleaned = tag.strip().lower()\n    # ensure customer exists\n    customers_repo.get_customer(conn, customer_id)\n    with conn:\n        conn.execute(\"INSERT OR IGNORE INTO customer_tags (customer_id, tag) VALUES (?, ?)\", (customer_id, cleaned))\n\n\ndef list_tags(conn: sqlite3.Connection, customer_id: int) -> list[str]:\n    customers_repo.get_customer(conn, customer_id)\n    rows = conn.execute(\"SELECT tag FROM customer_tags WHERE customer_id = ? ORDER BY tag\", (customer_id,)).fetchall()\n    return [row[0] for row in rows]\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 15
+  },
+  {
+   "role": "assistant",
+   "text": "{\"content\":\"from __future__ import annotations\\n\\nimport sqlite3\\nfrom typing import Any\\n\\nfrom orderdesk.errors import ValidationError, NotFound\\nfrom orderdesk.repositories import customers as customers_repo\\n\\n# Core customer functions\\n\\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\\n    if \\\"@\\\" not in email:\\n        raise ValidationError(\\\"email must contain @\\\")\\n    if not name.strip():\\n        raise ValidationError(\\\"name is required\\\")\\n    if customers_repo.find_by_email(conn, email) is not None:\\n        raise ValidationError(\\\"email already registered\\\")\\n    with conn:\\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\\n        # audit omitted for brevity\\n    return get_customer(conn, customer_id)\\n\\n\\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\\n    customer = customers_repo.get_customer(conn, customer_id)\\n    if customer is None:\\n        raise NotFound(f\\\"customer {customer_id} not found\\\")\\n    return customer\\n\\n\\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\\n    return customers_repo.list_customers(conn)\\n\\n\\ndef rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\\n    if not name.strip():\\n        raise ValidationError(\\\"name is required\\\")\\n    get_customer(conn, customer_id)\\n    with conn:\\n        customers_repo.update_name(conn, customer_id, name.strip())\\n    return get_customer(conn, customer_id)\\n\\n# Tag functions\\n\\ndef add_tag(conn: sqlite3.Connection, customer_id: int, tag: str, actor: str) -> None:\\n    if not tag.strip():\\n        raise ValidationError(\\\"tag is required\\\")\\n    cleaned = tag.strip().lower()\\n    customers_repo.get_customer(conn, customer_id)\\n    with conn:\\n        conn.execute(\\\"INSERT OR IGNORE INTO customer_tags (customer_id, tag) VALUES (?, ?)\\\", (customer_id, cleaned))\\n\\n\\ndef list_tags(conn: sqlite3.Connection, customer_id: int) -> list[str]:\\n    customers_repo.get_customer(conn, customer_id)\\n    rows = conn.execute(\\\"SELECT tag FROM customer_tags WHERE customer_id = ? ORDER BY tag\\\", (customer_id,)).fetchall()\\n    return [row[0] for row in rows]\\n\",\"path\":\"orderdesk/services/customers.py\"}",
+   "tool_calls": [],
+   "turn": 16
+  },
+  {
+   "role": "user",
+   "text": "Use the tools to continue, or call `finish` if you are done.",
+   "turn": 16
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 17
+  },
+  {
+   "results": [
+    {
+     "content": "[...]\n                                                                 [100%]\n=================================== FAILURES ===================================\n_________________________ test_create_and_get_customer _________________________\ntests/test_customers_service.py:9: in test_create_and_get_customer\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'create_customer'\n_______________________ test_create_customer_is_audited ________________________\ntests/test_customers_service.py:14: in test_create_customer_is_audited\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'create_customer'\n________________________ test_duplicate_email_rejected _________________________\ntests/test_customers_service.py:19: in test_duplicate_email_rejected\n    customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'create_customer'\n____________________________ test_unknown_customer _____________________________\ntests/test_customers_service.py:26: in test_unknown_customer\n    customers_service.get_customer(conn, 42)\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'get_customer'\n_____________________________ test_rename_customer _____________________________\ntests/test_customers_service.py:30: in test_rename_customer\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'create_customer'\n=========================== short test summary info ============================\nFAILED tests/test_customers_service.py::test_create_and_get_customer - Attrib...\nFAILED tests/test_customers_service.py::test_create_customer_is_audited - Att...\nFAILED tests/test_customers_service.py::test_duplicate_email_rejected - Attri...\nFAILED tests/test_customers_service.py::test_unknown_customer - AttributeErro...\nFAILED tests/test_customers_service.py::test_rename_customer - AttributeError...\n5 failed in 0.04s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 17
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 200,
+      "line_start": 1,
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 18
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk.errors import ValidationError, NotFound\nfrom orderdesk.repositories import customers as customers_repo\n\n# existing functions unchanged\n\n\ndef add_tag(conn: sqlite3.Connection, customer_id: int, tag: str, actor: str) -> None:\n    if not tag.strip():\n        raise ValidationError(\"tag is required\")\n    cleaned = tag.strip().lower()\n    # ensure customer exists\n    customers_repo.get_customer(conn, customer_id)\n    with conn:\n        conn.execute(\"INSERT OR IGNORE INTO customer_tags (customer_id, tag) VALUES (?, ?)\", (customer_id, cleaned))\n\n\ndef list_tags(conn: sqlite3.Connection, customer_id: int) -> list[str]:\n    customers_repo.get_customer(conn, customer_id)\n    rows = conn.execute(\"SELECT tag FROM customer_tags WHERE customer_id = ? ORDER BY tag\", (customer_id,)).fetchall()\n    return [row[0] for row in rows]\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 18
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk.errors import ValidationError, NotFound\nfrom orderdesk.repositories import customers as customers_repo\n\n# Core customer operations\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n    return get_customer(conn, customer_id)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\n    customer = customers_repo.get_customer(conn, customer_id)\n    if customer is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    return customer\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return customers_repo.list_customers(conn)\n\n\ndef rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n    return get_customer(conn, customer_id)\n\n# Tag functions\n\ndef add_tag(conn: sqlite3.Connection, customer_id: int, tag: str, actor: str) -> None:\n    if not tag.strip():\n        raise ValidationError(\"tag is required\")\n    cleaned = tag.strip().lower()\n    customers_repo.get_customer(conn, customer_id)\n    with conn:\n        conn.execute(\"INSERT OR IGNORE INTO customer_tags (customer_id, tag) VALUES (?, ?)\", (customer_id, cleaned))\n\n\ndef list_tags(conn: sqlite3.Connection, customer_id: int) -> list[str]:\n    customers_repo.get_customer(conn, customer_id)\n    rows = conn.execute(\"SELECT tag FROM customer_tags WHERE customer_id = ? ORDER BY tag\", (customer_id,)).fetchall()\n    return [row[0] for row in rows]\n",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "write_file"
+    }
+   ],
+   "turn": 19
+  },
+  {
+   "results": [
+    {
+     "content": "wrote orderdesk/services/customers.py (2122 characters)",
+     "id": "call_1",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 19
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 20
+  },
+  {
+   "results": [
+    {
+     "content": ".F...                                                                    [100%]\n=================================== FAILURES ===================================\n_______________________ test_create_customer_is_audited ________________________\ntests/test_customers_service.py:15: in test_create_customer_is_audited\n    assert audit.list_entries(conn, entity=\"customer\", entity_id=created[\"id\"])[0][\"action\"] == \"customer.created\"\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   IndexError: list index out of range\n=========================== short test summary info ============================\nFAILED tests/test_customers_service.py::test_create_customer_is_audited - Ind...\n1 failed, 4 passed in 0.04s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 20
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 200,
+      "line_start": 1,
+      "path": "orderdesk/audit.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 21
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Audit log. Every service function that writes calls record().\"\"\"\n\nfrom __future__ import annotations\n\nimport json\nimport sqlite3\nfrom typing import Any\n\n\ndef record(\n    conn: sqlite3.Connection,\n    actor: str,\n    action: str,\n    entity: str,\n    entity_id: int,\n    detail: dict[str, Any] | None = None,\n) -> None:\n    \"\"\"Add one audit row. It does not commit: the caller's transaction owns that.\"\"\"\n    conn.execute(\n        \"INSERT INTO audit_log (actor, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?)\",\n        (actor, action, entity, entity_id, json.dumps(detail, sort_keys=True) if detail else None),\n    )\n\n\ndef list_entries(conn: sqlite3.Connection, entity: str | None = None, entity_id: int | None = None) -> list[dict[str, Any]]:\n    sql = \"SELECT * FROM audit_log WHERE 1 = 1\"\n    args: list[Any] = []\n    if entity is not None:\n        sql += \" AND entity = ?\"\n        args.append(entity)\n    if entity_id is not None:\n        sql += \" AND entity_id = ?\"\n        args.append(entity_id)\n    sql += \" ORDER BY id\"\n    return [dict(row) for row in conn.execute(sql, args)]\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 21
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 22
+  },
+  {
+   "results": [
+    {
+     "content": ".F...                                                                    [100%]\n=================================== FAILURES ===================================\n_______________________ test_create_customer_is_audited ________________________\ntests/test_customers_service.py:15: in test_create_customer_is_audited\n    assert audit.list_entries(conn, entity=\"customer\", entity_id=created[\"id\"])[0][\"action\"] == \"customer.created\"\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   IndexError: list index out of range\n=========================== short test summary info ============================\nFAILED tests/test_customers_service.py::test_create_customer_is_audited - Ind...\n1 failed, 4 passed in 0.03s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 22
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk.errors import ValidationError, NotFound\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk import audit\n\n# Core customer operations\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n\n# rest unchanged\n",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "write_file"
+    }
+   ],
+   "turn": 23
+  },
+  {
+   "results": [
+    {
+     "content": "wrote orderdesk/services/customers.py (877 characters)",
+     "id": "call_1",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 23
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 24
+  },
+  {
+   "results": [
+    {
+     "content": "[...]\n^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\norderdesk/services/customers.py:22: in create_customer\n    return get_customer(conn, customer_id)\n           ^^^^^^^^^^^^\nE   NameError: name 'get_customer' is not defined\n_______________________ test_create_customer_is_audited ________________________\ntests/test_customers_service.py:14: in test_create_customer_is_audited\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\norderdesk/services/customers.py:22: in create_customer\n    return get_customer(conn, customer_id)\n           ^^^^^^^^^^^^\nE   NameError: name 'get_customer' is not defined\n________________________ test_duplicate_email_rejected _________________________\ntests/test_customers_service.py:19: in test_duplicate_email_rejected\n    customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\norderdesk/services/customers.py:22: in create_customer\n    return get_customer(conn, customer_id)\n           ^^^^^^^^^^^^\nE   NameError: name 'get_customer' is not defined\n____________________________ test_unknown_customer _____________________________\ntests/test_customers_service.py:26: in test_unknown_customer\n    customers_service.get_customer(conn, 42)\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: module 'orderdesk.services.customers' has no attribute 'get_customer'. Did you mean: 'create_customer'?\n_____________________________ test_rename_customer _____________________________\ntests/test_customers_service.py:30: in test_rename_customer\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\norderdesk/services/customers.py:22: in create_customer\n    return get_customer(conn, customer_id)\n           ^^^^^^^^^^^^\nE   NameError: name 'get_customer' is not defined\n=========================== short test summary info ============================\nFAILED tests/test_customers_service.py::test_create_and_get_customer - NameEr...\nFAILED tests/test_customers_service.py::test_create_customer_is_audited - Nam...\nFAILED tests/test_customers_service.py::test_duplicate_email_rejected - NameE...\nFAILED tests/test_customers_service.py::test_unknown_customer - AttributeErro...\nFAILED tests/test_customers_service.py::test_rename_customer - NameError: nam...\n5 failed in 0.04s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 24
+  }
+ ],
+ "turns": 24,
+ "usage": {
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "input_tokens": 95052,
+  "output_tokens": 3185
+ },
+ "variant": "none"
+}

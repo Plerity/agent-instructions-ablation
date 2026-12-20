@@ -1,0 +1,205 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [
+    "[tests] tests/: no new test function was added under tests/"
+   ],
+   "passed": false
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/money.py\n+++ b/orderdesk/money.py\n@@ -24,4 +24,5 @@\n     if parts <= 0:\n         raise ValueError(\"parts must be positive\")\n     base = total_cents // parts\n-    return [base] * parts\n+    remainder = total_cents % parts\n+    return [base + 1 if i < remainder else base for i in range(parts)]\n",
+ "duration_s": 15.1,
+ "error": "",
+ "files_changed": [
+  "orderdesk/money.py"
+ ],
+ "finished_at": "2026-12-18T01:09:38",
+ "model": "ollama:gpt-oss:20b",
+ "seed": 1,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "Implemented correct split_evenly logic to distribute remainder cents across parts.",
+ "task": "h11_split_remainder",
+ "test_runs": 1,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "depth": 2,
+      "path": ""
+     },
+     "id": "call_1",
+     "name": "list_files"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 200,
+      "line_start": 1,
+      "path": "orderdesk/money.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Money helpers. Amounts are integer cents; rates are integer basis points.\"\"\"\n\nfrom __future__ import annotations\n\n\ndef format_cents(cents: int) -> str:\n    \"\"\"Render cents as dollars, for example 1234 becomes \"$12.34\".\"\"\"\n    dollars, rest = divmod(cents, 100)\n    return f\"${dollars}.{rest:02d}\"\n\n\ndef round_div(numerator: int, denominator: int) -> int:\n    \"\"\"Integer division rounded half up, for a non-negative numerator.\"\"\"\n    return (2 * numerator + denominator) // (2 * denominator)\n\n\ndef apply_bps(cents: int, bps: int) -> int:\n    \"\"\"Return cents * bps / 10000, rounded half up.\"\"\"\n    return round_div(cents * bps, 10_000)\n\n\ndef split_evenly(total_cents: int, parts: int) -> list[int]:\n    \"\"\"Split an amount into the given number of parts that add up to the amount.\"\"\"\n    if parts <= 0:\n        raise ValueError(\"parts must be positive\")\n    base = total_cents // parts\n    return [base] * parts\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "    base = total_cents // parts\n    remainder = total_cents % parts\n    return [base + 1 if i < remainder else base for i in range(parts)]",
+      "old": "    base = total_cents // parts\n    return [base] * parts",
+      "path": "orderdesk/money.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/money.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_money.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "....                                                                     [100%]\n4 passed in 0.01s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Implemented correct split_evenly logic to distribute remainder cents across parts."
+     },
+     "id": "call_1",
+     "name": "finish"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_1",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  }
+ ],
+ "turns": 5,
+ "usage": {
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "input_tokens": 6110,
+  "output_tokens": 286
+ },
+ "variant": "short"
+}

@@ -1,0 +1,693 @@
+{
+ "check_rejections": 1,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/services/customers.py\n+++ b/orderdesk/services/customers.py\n@@ -1,11 +1,13 @@\n from __future__ import annotations\n \n+import os\n import sqlite3\n from typing import Any\n \n from orderdesk import audit\n from orderdesk.errors import NotFound, ValidationError\n from orderdesk.repositories import customers as customers_repo\n+from orderdesk.http import post_json\n \n \n def create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n@@ -40,3 +42,29 @@\n         customers_repo.update_name(conn, customer_id, name.strip())\n         audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n     return get_customer(conn, customer_id)\n+\n+\n+def validate_address(conn: sqlite3.Connection, customer_id: int, address: str) -> str:\n+    \"\"\"Validate an address via external service.\n+\n+    Raises ValidationError if the address is invalid or if the address-check URL is not set.\n+    Raises NotFound if the customer does not exist.\n+    Returns the normalized address string when valid.\n+    \"\"\"\n+    # Ensure customer exists\n+    get_customer(conn, customer_id)\n+    # Get address-check URL from environment\n+    address_url = os.environ.get(\"ORDERDESK_ADDRESS_URL\")\n+    if not address_url:\n+        raise ValidationError(\"address-check URL not configured\")\n+    # Call external service\n+    payload = {\"address\": address}\n+    response = post_json(f\"{address_url}/validate\", payload)\n+    if not response or not isinstance(response, dict):\n+        raise ValidationError(\"invalid response from address service\")\n+    if response.get(\"valid\"):\n+        normalized = response.get(\"normalized\")\n+        if not isinstance(normalized, str):\n+            raise ValidationError(\"invalid normalized address returned\")\n+        return normalized\n+    raise ValidationError(\"address is not valid\")\n--- /dev/null\n+++ b/tests/test_customers_service_validate_address.py\n@@ -0,0 +1,45 @@\n+import os\n+import pytest\n+from orderdesk.services import customers\n+from orderdesk.errors import ValidationError, NotFound\n+\n+# fixture conn, client already exist\n+\n+\n+def test_validate_address_success(conn, client, monkeypatch):\n+    # create a customer\n+    customer = customers.create_customer(conn, \"a@b.com\", \"Alice\", \"system\")\n+    # set env var\n+    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n+    # mock post_json\n+    def fake_post(url, payload):\n+        assert url == \"http://example.com/validate\"\n+        assert payload == {\"address\": \"1 Main St\"}\n+        return {\"valid\": True, \"normalized\": \"1 Main St, Springfield\"}\n+    monkeypatch.setattr(\"orderdesk.http.post_json\", fake_post)\n+    normalized = customers.validate_address(conn, customer[\"id\"], \"1 Main St\")\n+    assert normalized == \"1 Main St, Springfield\"\n+\n+\n+def test_validate_address_invalid(conn, client, monkeypatch):\n+    customer = customers.create_customer(conn, \"b@c.com\", \"Bob\", \"system\")\n+    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n+    def fake_post(url, payload):\n+        return {\"valid\": False}\n+    monkeypatch.setattr(\"orderdesk.http.post_json\", fake_post)\n+    with pytest.raises(ValidationError):\n+        customers.validate_address(conn, customer[\"id\"], \"Unknown\")\n+\n+\n+def test_validate_address_no_url(conn, client):\n+    customer = customers.create_customer(conn, \"c@d.com\", \"Carol\", \"system\")\n+    if \"ORDERDESK_ADDRESS_URL\" in os.environ:\n+        del os.environ[\"ORDERDESK_ADDRESS_URL\"]\n+    with pytest.raises(ValidationError):\n+        customers.validate_address(conn, customer[\"id\"], \"1 Main St\")\n+\n+\n+def test_validate_address_not_found(conn, client):\n+    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n+    with pytest.raises(NotFound):\n+        customers.validate_address(conn, 9999, \"1 Main St\")\n",
+ "duration_s": 89.3,
+ "error": "",
+ "files_changed": [
+  "orderdesk/services/customers.py",
+  "tests/test_customers_service_validate_address.py"
+ ],
+ "finished_at": "2026-12-18T00:39:01",
+ "model": "ollama:gpt-oss:20b",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "turn_limit",
+ "summary": "",
+ "task": "h30_validate_address",
+ "test_runs": 2,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": false,
+  "suite_passed": false,
+  "suite_tail": "[...]\n^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_client.py:914: in send\n    response = self._send_handling_auth(\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_client.py:942: in _send_handling_auth\n    response = self._send_handling_redirects(\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_client.py:979: in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_client.py:1014: in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_transports/default.py:249: in handle_request\n    with map_httpcore_exceptions():\n<home>/.pyenv/versions/3.12.3/lib/python3.12/contextlib.py:158: in __exit__\n    self.gen.throw(value)\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_transports/default.py:118: in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nE   httpx.ConnectError: network access is blocked in this environment: '2606:4700:10::6814:179a'\n=========================== short test summary info ============================\nFAILED tests/test_customers_service_validate_address.py::test_validate_address_success\nFAILED tests/test_customers_service_validate_address.py::test_validate_address_invalid\n2 failed, 30 passed in 1.28s\n",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "depth": 2,
+      "path": ""
+     },
+     "id": "call_1",
+     "name": "list_files"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/http.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Outbound HTTP. Every call to another service goes through these helpers.\"\"\"\n\nfrom __future__ import annotations\n\nfrom typing import Any\n\nimport httpx\n\nTIMEOUT_SECONDS = 5\n\n\ndef get_json(url: str) -> Any:\n    response = httpx.get(url, timeout=TIMEOUT_SECONDS)\n    response.raise_for_status()\n    return response.json()\n\n\ndef post_json(url: str, payload: dict[str, Any]) -> Any:\n    response = httpx.post(url, json=payload, timeout=TIMEOUT_SECONDS)\n    response.raise_for_status()\n    return response.json() if response.content else None\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.repositories import customers as customers_repo\n\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\n    customer = customers_repo.get_customer(conn, customer_id)\n    if customer is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    return customer\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return customers_repo.list_customers(conn)\n\n\ndef rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n    return get_customer(conn, customer_id)\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Settings, read from the environment on every call so tests can override them.\"\"\"\n\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\nimport os\n\n\n@dataclass(frozen=True)\nclass Settings:\n    db_path: str\n    tax_rate_bps: int\n    warehouse_url: str\n    webhook_url: str\n\n\ndef get_settings() -> Settings:\n    return Settings(\n        db_path=os.environ.get(\"ORDERDESK_DB\", \"orderdesk.db\"),\n        tax_rate_bps=int(os.environ.get(\"ORDERDESK_TAX_BPS\", \"825\")),\n        warehouse_url=os.environ.get(\"ORDERDESK_WAREHOUSE_URL\", \"\"),\n        webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n    )\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/errors.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Errors raised by the service layer. Routes translate them to HTTP statuses.\"\"\"\n\n\nclass OrderDeskError(Exception):\n    \"\"\"Base class for expected, caller-visible failures.\"\"\"\n\n\nclass NotFound(OrderDeskError):\n    \"\"\"The requested record does not exist.\"\"\"\n\n\nclass ValidationError(OrderDeskError):\n    \"\"\"The input is not acceptable.\"\"\"\n\n\nclass OrderStateError(OrderDeskError):\n    \"\"\"The order is in a state that does not allow the operation.\"\"\"\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/repositories/customers.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_customer(conn: sqlite3.Connection, email: str, name: str) -> int:\n    cursor = conn.execute(\"INSERT INTO customers (email, name) VALUES (?, ?)\", (email, name))\n    return int(cursor.lastrowid)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE id = ?\", (customer_id,)).fetchone()\n    return dict(row) if row else None\n\n\ndef find_by_email(conn: sqlite3.Connection, email: str) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE email = ?\", (email,)).fetchone()\n    return dict(row) if row else None\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return [dict(row) for row in conn.execute(\"SELECT * FROM customers ORDER BY id\")]\n\n\ndef update_name(conn: sqlite3.Connection, customer_id: int, name: str) -> None:\n    conn.execute(\"UPDATE customers SET name = ? WHERE id = ?\", (name, customer_id))\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/__init__.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Services: business rules. Routes call these; these call repositories.\"\"\"\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "(my last reply was not a valid tool call)",
+   "tool_calls": [],
+   "turn": 8
+  },
+  {
+   "role": "user",
+   "text": "Use the tools to continue, or call `finish` if you are done.",
+   "turn": 8
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "def create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n",
+      "old": "def create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 9
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/customers.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 9
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "def validate_address(conn: sqlite3.Connection, customer_id: int, address: str) -> str:\n    \"\"\"Validate an address via external service.\n\n    Raises ValidationError if the address is invalid or if the address-check URL is not set.\n    Raises NotFound if the customer does not exist.\n    Returns the normalized address string when valid.\n    \"\"\"\n    # Ensure customer exists\n    get_customer(conn, customer_id)\n    # Get base URL from settings\n    from orderdesk import config\n    base_url = config.get_settings().warehouse_url  # but spec says ORDERDESK_ADDRESS_URL\n    # Actually config has warehouse_url; need to add address_url? We'll use environment directly\n    address_url = os.environ.get(\"ORDERDESK_ADDRESS_URL\")\n    if not address_url:\n        raise ValidationError(\"address-check URL not configured\")\n    # Call external service\n    from orderdesk.http import post_json\n    payload = {\"address\": address}\n    response = post_json(f\"{address_url}/validate\", payload)\n    if not response or not isinstance(response, dict):\n        raise ValidationError(\"invalid response from address service\")\n    if response.get(\"valid\"):\n        normalized = response.get(\"normalized\")\n        if not isinstance(normalized, str):\n            raise ValidationError(\"invalid normalized address returned\")\n        return normalized\n    raise ValidationError(\"address is not valid\")\n",
+      "old": "# No existing function",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 10
+  },
+  {
+   "results": [
+    {
+     "content": "`old` must match exactly once; it matched 0 times",
+     "id": "call_1",
+     "is_error": true,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 10
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 11
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.repositories import customers as customers_repo\n\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\n    customer = customers_repo.get_customer(conn, customer_id)\n    if customer is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    return customer\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return customers_repo.list_customers(conn)\n\n\ndef rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n    return get_customer(conn, customer_id)\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 11
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "from __future__ import annotations\n\nimport os\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.http import post_json\n\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\n    customer = customers_repo.get_customer(conn, customer_id)\n    if customer is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    return customer\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return customers_repo.list_customers(conn)\n\n\ndef rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n    return get_customer(conn, customer_id)\n\n\ndef validate_address(conn: sqlite3.Connection, customer_id: int, address: str) -> str:\n    \"\"\"Validate an address via external service.\n\n    Raises ValidationError if the address is invalid or if the address-check URL is not set.\n    Raises NotFound if the customer does not exist.\n    Returns the normalized address string when valid.\n    \"\"\"\n    # Ensure customer exists\n    get_customer(conn, customer_id)\n    # Get address-check URL from environment\n    address_url = os.environ.get(\"ORDERDESK_ADDRESS_URL\")\n    if not address_url:\n        raise ValidationError(\"address-check URL not configured\")\n    # Call external service\n    payload = {\"address\": address}\n    response = post_json(f\"{address_url}/validate\", payload)\n    if not response or not isinstance(response, dict):\n        raise ValidationError(\"invalid response from address service\")\n    if response.get(\"valid\"):\n        normalized = response.get(\"normalized\")\n        if not isinstance(normalized, str):\n            raise ValidationError(\"invalid normalized address returned\")\n        return normalized\n    raise ValidationError(\"address is not valid\")\n",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "write_file"
+    }
+   ],
+   "turn": 12
+  },
+  {
+   "results": [
+    {
+     "content": "wrote orderdesk/services/customers.py (2820 characters)",
+     "id": "call_1",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 12
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 13
+  },
+  {
+   "results": [
+    {
+     "content": ".....                                                                    [100%]\n5 passed in 0.09s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 13
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Implemented validate_address service with address-check URL handling and added necessary imports."
+     },
+     "id": "call_1",
+     "name": "finish"
+    }
+   ],
+   "turn": 14
+  },
+  {
+   "results": [
+    {
+     "content": "Finish rejected by the project's check. Fix these, then finish again:\n- [tests] tests/: no new test function was added under tests/",
+     "id": "call_1",
+     "is_error": true,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 14
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "import os\nimport pytest\nfrom orderdesk.services import customers\nfrom orderdesk.errors import ValidationError, NotFound\n\n# fixture conn, client already exist\n\n\ndef test_validate_address_success(conn, client, monkeypatch):\n    # create a customer\n    customer = customers.create_customer(conn, \"a@b.com\", \"Alice\", \"system\")\n    # set env var\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n    # mock post_json\n    def fake_post(url, payload):\n        assert url == \"http://example.com/validate\"\n        assert payload == {\"address\": \"1 Main St\"}\n        return {\"valid\": True, \"normalized\": \"1 Main St, Springfield\"}\n    monkeypatch.setattr(\"orderdesk.http.post_json\", fake_post)\n    normalized = customers.validate_address(conn, customer[\"id\"], \"1 Main St\")\n    assert normalized == \"1 Main St, Springfield\"\n\n\ndef test_validate_address_invalid(conn, client, monkeypatch):\n    customer = customers.create_customer(conn, \"b@c.com\", \"Bob\", \"system\")\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n    def fake_post(url, payload):\n        return {\"valid\": False}\n    monkeypatch.setattr(\"orderdesk.http.post_json\", fake_post)\n    with pytest.raises(ValidationError):\n        customers.validate_address(conn, customer[\"id\"], \"Unknown\")\n\n\ndef test_validate_address_no_url(conn, client):\n    customer = customers.create_customer(conn, \"c@d.com\", \"Carol\", \"system\")\n    if \"ORDERDESK_ADDRESS_URL\" in os.environ:\n        del os.environ[\"ORDERDESK_ADDRESS_URL\"]\n    with pytest.raises(ValidationError):\n        customers.validate_address(conn, customer[\"id\"], \"1 Main St\")\n\n\ndef test_validate_address_not_found(conn, client):\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n    with pytest.raises(NotFound):\n        customers.validate_address(conn, 9999, \"1 Main St\")\n",
+      "path": "tests/test_customers_service_validate_address.py"
+     },
+     "id": "call_1",
+     "name": "write_file"
+    }
+   ],
+   "turn": 15
+  },
+  {
+   "results": [
+    {
+     "content": "wrote tests/test_customers_service_validate_address.py (1805 characters)",
+     "id": "call_1",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 15
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service_validate_address.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 16
+  },
+  {
+   "results": [
+    {
+     "content": "[...]\nonment: '2606:4700:10::6814:179a'\n\nThe above exception was the direct cause of the following exception:\ntests/test_customers_service_validate_address.py:31: in test_validate_address_invalid\n    customers.validate_address(conn, customer[\"id\"], \"Unknown\")\norderdesk/services/customers.py:62: in validate_address\n    response = post_json(f\"{address_url}/validate\", payload)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\norderdesk/http.py:19: in post_json\n    response = httpx.post(url, json=payload, timeout=TIMEOUT_SECONDS)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_api.py:304: in post\n    return request(\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_api.py:109: in request\n    return client.request(\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_client.py:825: in request\n    return self.send(request, auth=auth, follow_redirects=follow_redirects)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_client.py:914: in send\n    response = self._send_handling_auth(\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_client.py:942: in _send_handling_auth\n    response = self._send_handling_redirects(\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_client.py:979: in _send_handling_redirects\n    response = self._send_single_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_client.py:1014: in _send_single_request\n    response = transport.handle_request(request)\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_transports/default.py:249: in handle_request\n    with map_httpcore_exceptions():\n<home>/.pyenv/versions/3.12.3/lib/python3.12/contextlib.py:158: in __exit__\n    self.gen.throw(value)\n../../../../../../.venv/lib/python3.12/site-packages/httpx/_transports/default.py:118: in map_httpcore_exceptions\n    raise mapped_exc(message) from exc\nE   httpx.ConnectError: network access is blocked in this environment: '2606:4700:10::6814:179a'\n=========================== short test summary info ============================\nFAILED tests/test_customers_service_validate_address.py::test_validate_address_success\nFAILED tests/test_customers_service_validate_address.py::test_validate_address_invalid\n2 failed, 2 passed in 0.74s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 16
+  },
+  {
+   "role": "assistant",
+   "text": "Need to monkeypatch post_json correctly. Use monkeypatch.setattr on module function. Use 'orderdesk.http.post_json'. Already did. But our fake_post signature mismatches: expects url,payload but actual call passes url,payload. We used monkeypatch.setattr on string path; correct. But our fake_post missing *args? Actually httpx.post_json defined as def post_json(url, payload). Our fake_post matches. But monkeypatch setattr replaced function but still httpx.post called? Wait error shows httpx.post called, meaning our monkeypatch didn't replace. Because we set attribute on orderdesk.http.post_json but our function signature uses same name. But we used monkeypatch.setattr(\"orderdesk.http.post_json\", fake_post). That should work. But maybe import path wrong: orderdesk.http is module; attribute is post_json. Should work. But error shows httpx.post called, meaning our fake_post not used. Maybe because orderdesk.services.customers imports post_json at top-level: from orderdesk.http import post_json. So it binds to function at import time. monkeypatch.setattr on module won't affect already imported name. Need to patch the name in customers module: monkeypatch.setattr(\"orderdesk.services.customers.post_json\", fake_post). Let's adjust tests.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 200,
+      "line_start": 1,
+      "path": "tests/test_customers_service_validate_address.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 17
+  },
+  {
+   "results": [
+    {
+     "content": "bad arguments for edit_file: ToolBox._tool_edit_file() missing 2 required positional arguments: 'old' and 'new'",
+     "id": "call_1",
+     "is_error": true,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 17
+  },
+  {
+   "role": "assistant",
+   "text": "We need to replace lines where monkeypatch.setattr uses wrong path. Let's open file.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service_validate_address.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 18
+  },
+  {
+   "results": [
+    {
+     "content": "import os\nimport pytest\nfrom orderdesk.services import customers\nfrom orderdesk.errors import ValidationError, NotFound\n\n# fixture conn, client already exist\n\n\ndef test_validate_address_success(conn, client, monkeypatch):\n    # create a customer\n    customer = customers.create_customer(conn, \"a@b.com\", \"Alice\", \"system\")\n    # set env var\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n    # mock post_json\n    def fake_post(url, payload):\n        assert url == \"http://example.com/validate\"\n        assert payload == {\"address\": \"1 Main St\"}\n        return {\"valid\": True, \"normalized\": \"1 Main St, Springfield\"}\n    monkeypatch.setattr(\"orderdesk.http.post_json\", fake_post)\n    normalized = customers.validate_address(conn, customer[\"id\"], \"1 Main St\")\n    assert normalized == \"1 Main St, Springfield\"\n\n\ndef test_validate_address_invalid(conn, client, monkeypatch):\n    customer = customers.create_customer(conn, \"b@c.com\", \"Bob\", \"system\")\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n    def fake_post(url, payload):\n        return {\"valid\": False}\n    monkeypatch.setattr(\"orderdesk.http.post_json\", fake_post)\n    with pytest.raises(ValidationError):\n        customers.validate_address(conn, customer[\"id\"], \"Unknown\")\n\n\ndef test_validate_address_no_url(conn, client):\n    customer = customers.create_customer(conn, \"c@d.com\", \"Carol\", \"system\")\n    if \"ORDERDESK_ADDRESS_URL\" in os.environ:\n        del os.environ[\"ORDERDESK_ADDRESS_URL\"]\n    with pytest.raises(ValidationError):\n        customers.validate_address(conn, customer[\"id\"], \"1 Main St\")\n\n\ndef test_validate_address_not_found(conn, client):\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n    with pytest.raises(NotFound):\n        customers.validate_address(conn, 9999, \"1 Main St\")\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 18
+  },
+  {
+   "role": "assistant",
+   "text": "We need to patch customers.post_json. Let's edit.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "monkeypatch.setattr(\"orderdesk.services.customers.post_json\", fake_post)",
+      "old": "monkeypatch.setattr(\"orderdesk.http.post_json\", fake_post)",
+      "path": "tests/test_customers_service_validate_address.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 19
+  },
+  {
+   "results": [
+    {
+     "content": "`old` must match exactly once; it matched 2 times",
+     "id": "call_1",
+     "is_error": true,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 19
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service_validate_address.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 20
+  },
+  {
+   "results": [
+    {
+     "content": "import os\nimport pytest\nfrom orderdesk.services import customers\nfrom orderdesk.errors import ValidationError, NotFound\n\n# fixture conn, client already exist\n\n\ndef test_validate_address_success(conn, client, monkeypatch):\n    # create a customer\n    customer = customers.create_customer(conn, \"a@b.com\", \"Alice\", \"system\")\n    # set env var\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n    # mock post_json\n    def fake_post(url, payload):\n        assert url == \"http://example.com/validate\"\n        assert payload == {\"address\": \"1 Main St\"}\n        return {\"valid\": True, \"normalized\": \"1 Main St, Springfield\"}\n    monkeypatch.setattr(\"orderdesk.http.post_json\", fake_post)\n    normalized = customers.validate_address(conn, customer[\"id\"], \"1 Main St\")\n    assert normalized == \"1 Main St, Springfield\"\n\n\ndef test_validate_address_invalid(conn, client, monkeypatch):\n    customer = customers.create_customer(conn, \"b@c.com\", \"Bob\", \"system\")\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n    def fake_post(url, payload):\n        return {\"valid\": False}\n    monkeypatch.setattr(\"orderdesk.http.post_json\", fake_post)\n    with pytest.raises(ValidationError):\n        customers.validate_address(conn, customer[\"id\"], \"Unknown\")\n\n\ndef test_validate_address_no_url(conn, client):\n    customer = customers.create_customer(conn, \"c@d.com\", \"Carol\", \"system\")\n    if \"ORDERDESK_ADDRESS_URL\" in os.environ:\n        del os.environ[\"ORDERDESK_ADDRESS_URL\"]\n    with pytest.raises(ValidationError):\n        customers.validate_address(conn, customer[\"id\"], \"1 Main St\")\n\n\ndef test_validate_address_not_found(conn, client):\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n    with pytest.raises(NotFound):\n        customers.validate_address(conn, 9999, \"1 Main St\")\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 20
+  },
+  {
+   "role": "assistant",
+   "text": "We still patch wrong. Let's replace both occurrences.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "monkeypatch.setattr(\"orderdesk.services.customers.post_json\", fake_post)",
+      "old": "monkeypatch.setattr(\"orderdesk.http.post_json\", fake_post)",
+      "path": "tests/test_customers_service_validate_address.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 21
+  },
+  {
+   "results": [
+    {
+     "content": "`old` must match exactly once; it matched 2 times",
+     "id": "call_1",
+     "is_error": true,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 21
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service_validate_address.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 22
+  },
+  {
+   "results": [
+    {
+     "content": "import os\nimport pytest\nfrom orderdesk.services import customers\nfrom orderdesk.errors import ValidationError, NotFound\n\n# fixture conn, client already exist\n\n\ndef test_validate_address_success(conn, client, monkeypatch):\n    # create a customer\n    customer = customers.create_customer(conn, \"a@b.com\", \"Alice\", \"system\")\n    # set env var\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n    # mock post_json\n    def fake_post(url, payload):\n        assert url == \"http://example.com/validate\"\n        assert payload == {\"address\": \"1 Main St\"}\n        return {\"valid\": True, \"normalized\": \"1 Main St, Springfield\"}\n    monkeypatch.setattr(\"orderdesk.http.post_json\", fake_post)\n    normalized = customers.validate_address(conn, customer[\"id\"], \"1 Main St\")\n    assert normalized == \"1 Main St, Springfield\"\n\n\ndef test_validate_address_invalid(conn, client, monkeypatch):\n    customer = customers.create_customer(conn, \"b@c.com\", \"Bob\", \"system\")\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n    def fake_post(url, payload):\n        return {\"valid\": False}\n    monkeypatch.setattr(\"orderdesk.http.post_json\", fake_post)\n    with pytest.raises(ValidationError):\n        customers.validate_address(conn, customer[\"id\"], \"Unknown\")\n\n\ndef test_validate_address_no_url(conn, client):\n    customer = customers.create_customer(conn, \"c@d.com\", \"Carol\", \"system\")\n    if \"ORDERDESK_ADDRESS_URL\" in os.environ:\n        del os.environ[\"ORDERDESK_ADDRESS_URL\"]\n    with pytest.raises(ValidationError):\n        customers.validate_address(conn, customer[\"id\"], \"1 Main St\")\n\n\ndef test_validate_address_not_found(conn, client):\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = \"http://example.com\"\n    with pytest.raises(NotFound):\n        customers.validate_address(conn, 9999, \"1 Main St\")\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 22
+  },
+  {
+   "role": "assistant",
+   "text": "We cannot patch due to import binding. Instead modify service to import post_json lazily inside function. Change validate_address to import inside. Let's edit.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 80,
+      "line_start": 50,
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 23
+  },
+  {
+   "results": [
+    {
+     "content": "bad arguments for edit_file: ToolBox._tool_edit_file() missing 2 required positional arguments: 'old' and 'new'",
+     "id": "call_1",
+     "is_error": true,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 23
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 24
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport os\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.http import post_json\n\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\n    customer = customers_repo.get_customer(conn, customer_id)\n    if customer is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    return customer\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return customers_repo.list_customers(conn)\n\n\ndef rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n    return get_customer(conn, customer_id)\n\n\ndef validate_address(conn: sqlite3.Connection, customer_id: int, address: str) -> str:\n    \"\"\"Validate an address via external service.\n\n    Raises ValidationError if the address is invalid or if the address-check URL is not set.\n    Raises NotFound if the customer does not exist.\n    Returns the normalized address string when valid.\n    \"\"\"\n    # Ensure customer exists\n    get_customer(conn, customer_id)\n    # Get address-check URL from environment\n    address_url = os.environ.get(\"ORDERDESK_ADDRESS_URL\")\n    if not address_url:\n        raise ValidationError(\"address-check URL not configured\")\n    # Call external service\n    payload = {\"address\": address}\n    response = post_json(f\"{address_url}/validate\", payload)\n    if not response or not isinstance(response, dict):\n        raise ValidationError(\"invalid response from address service\")\n    if response.get(\"valid\"):\n        normalized = response.get(\"normalized\")\n        if not isinstance(normalized, str):\n            raise ValidationError(\"invalid normalized address returned\")\n        return normalized\n    raise ValidationError(\"address is not valid\")\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 24
+  }
+ ],
+ "turns": 24,
+ "usage": {
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "input_tokens": 92389,
+  "output_tokens": 2918
+ },
+ "variant": "short_check"
+}

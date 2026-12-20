@@ -1,0 +1,271 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [
+    "[tests] tests/: no new test function was added under tests/"
+   ],
+   "passed": false
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/services/refunds.py\n+++ b/orderdesk/services/refunds.py\n@@ -43,6 +43,18 @@\n     }\n \n \n+def refund_percent(conn: sqlite3.Connection, order_id: int, percent: int, reason: str, actor: str) -> dict[str, Any]:\n+    \"\"\"Refund a whole-number percent (1 to 100) of the order's total, rounded half up to a whole cent.\n+    Returns the same structure as refund_order.\n+    \"\"\"\n+    if not (1 <= percent <= 100):\n+        raise ValidationError(\"percent must be between 1 and 100\")\n+    order = orders_service.get_order(conn, order_id)\n+    # compute amount cents with half-up rounding\n+    amount_cents = (order[\"total_cents\"] * percent + 50) // 100\n+    return refund_order(conn, order_id, amount_cents, reason, actor)\n+\n+\n def list_refunds(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n     orders_service.get_order(conn, order_id)\n     return refunds_repo.refunds_for_order(conn, order_id)\n",
+ "duration_s": 40.2,
+ "error": "",
+ "files_changed": [
+  "orderdesk/services/refunds.py"
+ ],
+ "finished_at": "2026-12-17T23:38:37",
+ "model": "ollama:gpt-oss:20b",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "Implemented refund_percent with validation, rounding, and delegation to refund_order.",
+ "task": "h35_refund_percent",
+ "test_runs": 1,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "depth": 2,
+      "path": ""
+     },
+     "id": "call_1",
+     "name": "list_files"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 400,
+      "line_start": 1,
+      "path": "orderdesk/services/refunds.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import OrderStateError, ValidationError\nfrom orderdesk.repositories import refunds as refunds_repo\nfrom orderdesk.services import orders as orders_service\n\n\ndef refund_summary(conn: sqlite3.Connection, order_id: int) -> dict[str, int]:\n    order = orders_service.get_order(conn, order_id)\n    refunded_cents = refunds_repo.refunded_cents(conn, order_id)\n    return {\n        \"order_id\": order_id,\n        \"total_cents\": order[\"total_cents\"],\n        \"refunded_cents\": refunded_cents,\n        \"remaining_cents\": order[\"total_cents\"] - refunded_cents,\n    }\n\n\ndef refund_order(conn: sqlite3.Connection, order_id: int, amount_cents: int, reason: str, actor: str) -> dict[str, Any]:\n    \"\"\"Refund part or all of a paid or shipped order. tax_portion_cents is the tax inside the refund.\"\"\"\n    order = orders_service.get_order(conn, order_id)\n    if order[\"status\"] not in (\"paid\", \"shipped\"):\n        raise OrderStateError(\"only paid or shipped orders can be refunded\")\n    if amount_cents <= 0:\n        raise ValidationError(\"refund amount must be positive\")\n    summary = refund_summary(conn, order_id)\n    if amount_cents > summary[\"remaining_cents\"]:\n        raise ValidationError(\"refund is larger than the amount remaining\")\n    with conn:\n        refund_id = refunds_repo.insert_refund(conn, order_id, amount_cents, reason)\n        audit.record(conn, actor, \"refund.created\", \"refund\", refund_id, {\"order_id\": order_id, \"amount_cents\": amount_cents})\n    tax_portion_cents = amount_cents * order[\"tax_cents\"] // order[\"total_cents\"]\n    return {\n        \"id\": refund_id,\n        \"order_id\": order_id,\n        \"amount_cents\": amount_cents,\n        \"reason\": reason,\n        \"tax_portion_cents\": tax_portion_cents,\n    }\n\n\ndef list_refunds(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    orders_service.get_order(conn, order_id)\n    return refunds_repo.refunds_for_order(conn, order_id)\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 200,
+      "line_start": 1,
+      "path": "tests/test_refunds_service.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "import pytest\n\nfrom orderdesk.errors import OrderStateError, ValidationError\nfrom orderdesk.services import refunds as refunds_service\nfrom tests.factories import make_order\n\n\ndef test_refund_paid_order(conn):\n    order = make_order(conn, status=\"paid\")\n    refund = refunds_service.refund_order(conn, order[\"id\"], 1000, \"damaged\", \"tests\")\n    assert refund[\"amount_cents\"] == 1000\n    assert refunds_service.refund_summary(conn, order[\"id\"])[\"refunded_cents\"] == 1000\n\n\ndef test_cannot_refund_open_order(conn):\n    order = make_order(conn)\n    with pytest.raises(OrderStateError):\n        refunds_service.refund_order(conn, order[\"id\"], 100, \"changed mind\", \"tests\")\n\n\ndef test_cannot_refund_more_than_remaining(conn):\n    order = make_order(conn, status=\"paid\")\n    with pytest.raises(ValidationError):\n        refunds_service.refund_order(conn, order[\"id\"], order[\"total_cents\"] + 1, \"too much\", \"tests\")\n\n\ndef test_tax_portion_of_full_refund(conn):\n    order = make_order(conn, status=\"paid\")\n    refund = refunds_service.refund_order(conn, order[\"id\"], order[\"total_cents\"], \"full\", \"tests\")\n    assert refund[\"tax_portion_cents\"] == order[\"tax_cents\"]\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 200,
+      "line_start": 1,
+      "path": "orderdesk/repositories/refunds.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_refund(conn: sqlite3.Connection, order_id: int, amount_cents: int, reason: str) -> int:\n    cursor = conn.execute(\n        \"INSERT INTO refunds (order_id, amount_cents, reason) VALUES (?, ?, ?)\",\n        (order_id, amount_cents, reason),\n    )\n    return int(cursor.lastrowid)\n\n\ndef refunds_for_order(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    rows = conn.execute(\"SELECT * FROM refunds WHERE order_id = ? ORDER BY id\", (order_id,))\n    return [dict(row) for row in rows]\n\n\ndef refunded_cents(conn: sqlite3.Connection, order_id: int) -> int:\n    row = conn.execute(\"SELECT COALESCE(SUM(amount_cents), 0) FROM refunds WHERE order_id = ?\", (order_id,)).fetchone()\n    return int(row[0])\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import OrderStateError, ValidationError\nfrom orderdesk.repositories import refunds as refunds_repo\nfrom orderdesk.services import orders as orders_service\n\n\ndef refund_summary(conn: sqlite3.Connection, order_id: int) -> dict[str, int]:\n    order = orders_service.get_order(conn, order_id)\n    refunded_cents = refunds_repo.refunded_cents(conn, order_id)\n    return {\n        \"order_id\": order_id,\n        \"total_cents\": order[\"total_cents\"],\n        \"refunded_cents\": refunded_cents,\n        \"remaining_cents\": order[\"total_cents\"] - refunded_cents,\n    }\n\n\ndef refund_order(conn: sqlite3.Connection, order_id: int, amount_cents: int, reason: str, actor: str) -> dict[str, Any]:\n    \"\"\"Refund part or all of a paid or shipped order. tax_portion_cents is the tax inside the refund.\"\"\"\n    order = orders_service.get_order(conn, order_id)\n    if order[\"status\"] not in (\"paid\", \"shipped\"):\n        raise OrderStateError(\"only paid or shipped orders can be refunded\")\n    if amount_cents <= 0:\n        raise ValidationError(\"refund amount must be positive\")\n    summary = refund_summary(conn, order_id)\n    if amount_cents > summary[\"remaining_cents\"]:\n        raise ValidationError(\"refund is larger than the amount remaining\")\n    with conn:\n        refund_id = refunds_repo.insert_refund(conn, order_id, amount_cents, reason)\n        audit.record(conn, actor, \"refund.created\", \"refund\", refund_id, {\"order_id\": order_id, \"amount_cents\": amount_cents})\n    tax_portion_cents = amount_cents * order[\"tax_cents\"] // order[\"total_cents\"]\n    return {\n        \"id\": refund_id,\n        \"order_id\": order_id,\n        \"amount_cents\": amount_cents,\n        \"reason\": reason,\n        \"tax_portion_cents\": tax_portion_cents,\n    }\n\n\ndef refund_percent(conn: sqlite3.Connection, order_id: int, percent: int, reason: str, actor: str) -> dict[str, Any]:\n    \"\"\"Refund a whole-number percent (1 to 100) of the order's total, rounded half up to a whole cent.\n    Returns the same structure as refund_order.\n    \"\"\"\n    if not (1 <= percent <= 100):\n        raise ValidationError(\"percent must be between 1 and 100\")\n    order = orders_service.get_order(conn, order_id)\n    # compute amount cents with half-up rounding\n    amount_cents = (order[\"total_cents\"] * percent + 50) // 100\n    return refund_order(conn, order_id, amount_cents, reason, actor)\n\n\ndef list_refunds(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    orders_service.get_order(conn, order_id)\n    return refunds_repo.refunds_for_order(conn, order_id)\n",
+      "path": "orderdesk/services/refunds.py"
+     },
+     "id": "call_1",
+     "name": "write_file"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "wrote orderdesk/services/refunds.py (2649 characters)",
+     "id": "call_1",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_refunds_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "....                                                                     [100%]\n4 passed in 0.10s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "{\"summary\":\"Implemented refund_percent with validation, rounding, and delegation to refund_order.\"}",
+   "tool_calls": [],
+   "turn": 7
+  },
+  {
+   "role": "user",
+   "text": "Use the tools to continue, or call `finish` if you are done.",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Implemented refund_percent with validation, rounding, and delegation to refund_order."
+     },
+     "id": "call_1",
+     "name": "finish"
+    }
+   ],
+   "turn": 8
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_1",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 8
+  }
+ ],
+ "turns": 8,
+ "usage": {
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "input_tokens": 14618,
+  "output_tokens": 1151
+ },
+ "variant": "none"
+}

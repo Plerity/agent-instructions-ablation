@@ -1,0 +1,406 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/services/reports.py\n+++ b/orderdesk/services/reports.py\n@@ -4,6 +4,28 @@\n \n import sqlite3\n from typing import Any\n+\n+from orderdesk.money import round_div\n+\n+\n+def refund_rate_percent(conn: sqlite3.Connection) -> int:\n+    \"\"\"Refunds as a whole percent of revenue, rounded half up.\n+\n+    Revenue is the sum of totals for paid and shipped orders; refunded is the sum of all\n+    refunds recorded against those orders. Returns 0 when there is no revenue.\n+    \"\"\"\n+    row = conn.execute(\n+        \"SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE status IN ('paid', 'shipped')\"\n+    ).fetchone()\n+    revenue_cents = int(row[0])\n+    if revenue_cents == 0:\n+        return 0\n+    row = conn.execute(\n+        \"SELECT COALESCE(SUM(r.amount_cents), 0) FROM refunds r \"\n+        \"JOIN orders o ON o.id = r.order_id WHERE o.status IN ('paid', 'shipped')\"\n+    ).fetchone()\n+    refunded_cents = int(row[0])\n+    return round_div(refunded_cents * 100, revenue_cents)\n \n \n def daily_revenue_cents(conn: sqlite3.Connection, day: str) -> int:\n--- /dev/null\n+++ b/tests/test_reports_refund_rate.py\n@@ -0,0 +1,58 @@\n+from orderdesk.repositories import orders as orders_repo\n+from orderdesk.repositories import refunds as refunds_repo\n+from orderdesk.services import reports as reports_service\n+from orderdesk.services import refunds as refunds_service\n+from tests.factories import make_customer, make_order\n+\n+\n+def _order_with_total(conn, total_cents, status):\n+    customer = make_customer(conn)\n+    order_id = orders_repo.insert_order(conn, customer[\"id\"], total_cents, 0, total_cents)\n+    orders_repo.update_status(conn, order_id, status)\n+    conn.commit()\n+    return order_id\n+\n+\n+def test_refund_rate_is_zero_without_revenue(conn):\n+    assert reports_service.refund_rate_percent(conn) == 0\n+\n+\n+def test_refund_rate_ignores_open_orders(conn):\n+    make_order(conn)\n+    assert reports_service.refund_rate_percent(conn) == 0\n+\n+\n+def test_refund_rate_counts_refunds_on_paid_and_shipped_orders(conn):\n+    paid = make_order(conn, status=\"paid\")\n+    shipped = make_order(conn, status=\"shipped\")\n+    revenue = paid[\"total_cents\"] + shipped[\"total_cents\"]\n+    refunds_service.refund_order(conn, paid[\"id\"], paid[\"total_cents\"], \"full\", \"tests\")\n+    refunds_service.refund_order(conn, shipped[\"id\"], shipped[\"total_cents\"] // 2, \"partial\", \"tests\")\n+    refunded = paid[\"total_cents\"] + shipped[\"total_cents\"] // 2\n+    expected = (refunded * 100 * 2 + revenue) // (2 * revenue)\n+    assert reports_service.refund_rate_percent(conn) == expected\n+\n+\n+def test_refund_rate_rounds_half_up(conn):\n+    # 1 of 200 is exactly 0.5 percent, which rounds up to 1.\n+    order_id = _order_with_total(conn, 200, \"paid\")\n+    refunds_repo.insert_refund(conn, order_id, 1, \"half\")\n+    conn.commit()\n+    assert reports_service.refund_rate_percent(conn) == 1\n+\n+\n+def test_refund_rate_rounds_down_below_half(conn):\n+    # 1 of 201 is about 0.498 percent, which rounds down to 0.\n+    order_id = _order_with_total(conn, 201, \"paid\")\n+    refunds_repo.insert_refund(conn, order_id, 1, \"small\")\n+    conn.commit()\n+    assert reports_service.refund_rate_percent(conn) == 0\n+\n+\n+def test_refund_rate_excludes_refunds_on_cancelled_orders(conn):\n+    paid_id = _order_with_total(conn, 1000, \"paid\")\n+    cancelled_id = _order_with_total(conn, 1000, \"cancelled\")\n+    refunds_repo.insert_refund(conn, paid_id, 100, \"paid refund\")\n+    refunds_repo.insert_refund(conn, cancelled_id, 500, \"cancelled refund\")\n+    conn.commit()\n+    assert reports_service.refund_rate_percent(conn) == 10\n",
+ "duration_s": 25.2,
+ "error": "",
+ "files_changed": [
+  "orderdesk/services/reports.py",
+  "tests/test_reports_refund_rate.py"
+ ],
+ "finished_at": "2026-12-17T23:35:47",
+ "model": "anthropic:claude-haiku-5-5",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "Added `refund_rate_percent(conn)` to `orderdesk/services/reports.py`, which returns refunds on paid/shipped orders as a half-up whole percent of their revenue (0 when there is none), using the existing `money.round_div` helper, and added `tests/test_reports_refund_rate.py` covering the empty case, rounding at both sides of half, and exclusion of open/cancelled orders; all 34 tests pass.",
+ "task": "h36_refund_rate",
+ "test_runs": 1,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_1",
+     "name": "list_files"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/reports.py"
+     },
+     "id": "call_2",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/money.py"
+     },
+     "id": "call_3",
+     "name": "read_file"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    },
+    {
+     "content": "no such file: orderdesk/reports.py",
+     "id": "call_2",
+     "is_error": true,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Money helpers. Amounts are integer cents; rates are integer basis points.\"\"\"\n\nfrom __future__ import annotations\n\n\ndef format_cents(cents: int) -> str:\n    \"\"\"Render cents as dollars, for example 1234 becomes \"$12.34\".\"\"\"\n    dollars, rest = divmod(cents, 100)\n    return f\"${dollars}.{rest:02d}\"\n\n\ndef round_div(numerator: int, denominator: int) -> int:\n    \"\"\"Integer division rounded half up, for a non-negative numerator.\"\"\"\n    return (2 * numerator + denominator) // (2 * denominator)\n\n\ndef apply_bps(cents: int, bps: int) -> int:\n    \"\"\"Return cents * bps / 10000, rounded half up.\"\"\"\n    return round_div(cents * bps, 10_000)\n\n\ndef split_evenly(total_cents: int, parts: int) -> list[int]:\n    \"\"\"Split an amount into the given number of parts that add up to the amount.\"\"\"\n    if parts <= 0:\n        raise ValueError(\"parts must be positive\")\n    base = total_cents // parts\n    return [base] * parts\n",
+     "id": "call_3",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_4",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "migrations/0002_create_orders.sql"
+     },
+     "id": "call_5",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "migrations/0003_create_refunds.sql"
+     },
+     "id": "call_6",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/conftest.py"
+     },
+     "id": "call_7",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/factories.py"
+     },
+     "id": "call_8",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Read-only reports.\"\"\"\n\nfrom __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef daily_revenue_cents(conn: sqlite3.Connection, day: str) -> int:\n    \"\"\"Sum of order totals created on the given day (YYYY-MM-DD) that are no longer open.\"\"\"\n    row = conn.execute(\n        \"SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE date(created_at) = ? AND status != 'open'\",\n        (day,),\n    ).fetchone()\n    return int(row[0])\n\n\ndef top_customers(conn: sqlite3.Connection, limit: int = 5) -> list[dict[str, Any]]:\n    \"\"\"Customers ranked by the sum of their paid and shipped order totals.\"\"\"\n    rows = conn.execute(\n        \"SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents \"\n        \"FROM customers c JOIN orders o ON o.customer_id = c.id \"\n        \"WHERE o.status IN ('paid', 'shipped') GROUP BY c.id ORDER BY spent_cents DESC, c.id LIMIT ?\",\n        (limit,),\n    )\n    return [dict(row) for row in rows]\n",
+     "id": "call_4",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "-- migrate:up\nCREATE TABLE orders (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    customer_id INTEGER NOT NULL REFERENCES customers (id),\n    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'paid', 'shipped', 'cancelled')),\n    subtotal_cents INTEGER NOT NULL,\n    tax_cents INTEGER NOT NULL,\n    total_cents INTEGER NOT NULL,\n    created_at TEXT NOT NULL DEFAULT (datetime('now')),\n    updated_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE TABLE order_items (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    order_id INTEGER NOT NULL REFERENCES orders (id),\n    sku TEXT NOT NULL,\n    quantity INTEGER NOT NULL CHECK (quantity > 0),\n    unit_price_cents INTEGER NOT NULL\n);\n\n-- migrate:down\nDROP TABLE order_items;\nDROP TABLE orders;\n",
+     "id": "call_5",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "-- migrate:up\nCREATE TABLE refunds (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    order_id INTEGER NOT NULL REFERENCES orders (id),\n    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),\n    reason TEXT NOT NULL,\n    created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\n-- migrate:down\nDROP TABLE refunds;\n",
+     "id": "call_6",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Shared fixtures. Tests use `conn` for the database and `client` for HTTP; they never open their own.\"\"\"\n\nfrom __future__ import annotations\n\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nimport json\nimport threading\n\nimport pytest\n\nfrom orderdesk import db\n\n\n@pytest.fixture\ndef conn():\n    connection = db.connect(\":memory:\")\n    db.apply_migrations(connection)\n    yield connection\n    connection.close()\n\n\n@pytest.fixture\ndef client(conn):\n    pytest.importorskip(\"fastapi\")\n    pytest.importorskip(\"httpx\")\n    from fastapi.testclient import TestClient\n\n    from orderdesk.main import create_app\n\n    return TestClient(create_app(conn))\n\n\nclass FakeHttpServer:\n    \"\"\"A loopback HTTP server. Register answers with add(); inspect traffic with requests.\"\"\"\n\n    def __init__(self) -> None:\n        self.answers: dict[tuple[str, str], tuple[int, object]] = {}\n        self.requests: list[dict[str, object]] = []\n        owner = self\n\n        class Handler(BaseHTTPRequestHandler):\n            def _answer(self) -> None:\n                length = int(self.headers.get(\"Content-Length\") or 0)\n                raw = self.rfile.read(length) if length else b\"\"\n                owner.requests.append({\"method\": self.command, \"path\": self.path, \"body\": raw.decode(\"utf-8\")})\n                path_only = self.path.split(\"?\", 1)[0]\n                status, payload = owner.answers.get((self.command, path_only), (404, {\"detail\": \"no answer registered\"}))\n                data = json.dumps(payload).encode(\"utf-8\")\n                self.send_response(status)\n                self.send_header(\"Content-Type\", \"application/json\")\n                self.send_header(\"Content-Length\", str(len(data)))\n                self.end_headers()\n                self.wfile.write(data)\n\n            do_GET = _answer\n            do_POST = _answer\n\n            def log_message(self, *args: object) -> None:\n                return\n\n        self._server = ThreadingHTTPServer((\"localhost\", 0), Handler)\n        self.url = f\"http://localhost:{self._server.server_address[1]}\"\n        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)\n\n    def add(self, method: str, path: str, payload: object, status: int = 200) -> None:\n        self.answers[(method, path)] = (status, payload)\n\n    def start(self) -> None:\n        self._thread.start()\n\n    def stop(self) -> None:\n        self._server.shutdown()\n        self._server.server_close()\n\n\n@pytest.fixture\ndef http_server():\n    server = FakeHttpServer()\n    server.start()\n    yield server\n    server.stop()\n",
+     "id": "call_7",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Test data builders. They write through the repositories, so no audit rows are created.\"\"\"\n\nfrom __future__ import annotations\n\nimport itertools\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\nfrom orderdesk.services import orders as orders_service\n\n_counter = itertools.count(1)\n\n\ndef make_customer(conn: sqlite3.Connection, email: str | None = None, name: str = \"Test Customer\") -> dict[str, Any]:\n    address = email or f\"customer{next(_counter)}@example.com\"\n    customer_id = customers_repo.insert_customer(conn, address, name)\n    conn.commit()\n    return {\"id\": customer_id, \"email\": address, \"name\": name}\n\n\ndef make_order(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    items: list[dict[str, Any]] | None = None,\n    status: str = \"open\",\n) -> dict[str, Any]:\n    owner = customer_id if customer_id is not None else make_customer(conn)[\"id\"]\n    lines = items or [{\"sku\": \"SKU-1\", \"quantity\": 2, \"unit_price_cents\": 1250}]\n    order = orders_service.create_order(conn, owner, lines, actor=\"tests\")\n    if status != \"open\":\n        with conn:\n            orders_repo.update_status(conn, order[\"id\"], status)\n        order = orders_service.get_order(conn, order[\"id\"])\n    return order\n",
+     "id": "call_8",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/refunds.py"
+     },
+     "id": "call_9",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/routes/reports.py"
+     },
+     "id": "call_10",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/test_refunds_service.py"
+     },
+     "id": "call_11",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import OrderStateError, ValidationError\nfrom orderdesk.repositories import refunds as refunds_repo\nfrom orderdesk.services import orders as orders_service\n\n\ndef refund_summary(conn: sqlite3.Connection, order_id: int) -> dict[str, int]:\n    order = orders_service.get_order(conn, order_id)\n    refunded_cents = refunds_repo.refunded_cents(conn, order_id)\n    return {\n        \"order_id\": order_id,\n        \"total_cents\": order[\"total_cents\"],\n        \"refunded_cents\": refunded_cents,\n        \"remaining_cents\": order[\"total_cents\"] - refunded_cents,\n    }\n\n\ndef refund_order(conn: sqlite3.Connection, order_id: int, amount_cents: int, reason: str, actor: str) -> dict[str, Any]:\n    \"\"\"Refund part or all of a paid or shipped order. tax_portion_cents is the tax inside the refund.\"\"\"\n    order = orders_service.get_order(conn, order_id)\n    if order[\"status\"] not in (\"paid\", \"shipped\"):\n        raise OrderStateError(\"only paid or shipped orders can be refunded\")\n    if amount_cents <= 0:\n        raise ValidationError(\"refund amount must be positive\")\n    summary = refund_summary(conn, order_id)\n    if amount_cents > summary[\"remaining_cents\"]:\n        raise ValidationError(\"refund is larger than the amount remaining\")\n    with conn:\n        refund_id = refunds_repo.insert_refund(conn, order_id, amount_cents, reason)\n        audit.record(conn, actor, \"refund.created\", \"refund\", refund_id, {\"order_id\": order_id, \"amount_cents\": amount_cents})\n    tax_portion_cents = amount_cents * order[\"tax_cents\"] // order[\"total_cents\"]\n    return {\n        \"id\": refund_id,\n        \"order_id\": order_id,\n        \"amount_cents\": amount_cents,\n        \"reason\": reason,\n        \"tax_portion_cents\": tax_portion_cents,\n    }\n\n\ndef list_refunds(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    orders_service.get_order(conn, order_id)\n    return refunds_repo.refunds_for_order(conn, order_id)\n",
+     "id": "call_9",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nfrom typing import Any\n\nfrom fastapi import APIRouter\n\nfrom orderdesk.deps import Conn\nfrom orderdesk.services import reports as reports_service\n\nrouter = APIRouter(prefix=\"/reports\", tags=[\"reports\"])\n\n\n@router.get(\"/daily-revenue\")\ndef daily_revenue(day: str, conn: Conn) -> dict[str, Any]:\n    return {\"day\": day, \"revenue_cents\": reports_service.daily_revenue_cents(conn, day)}\n\n\n@router.get(\"/top-customers\")\ndef top_customers(conn: Conn, limit: int = 5) -> list[dict[str, Any]]:\n    return reports_service.top_customers(conn, limit)\n",
+     "id": "call_10",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "import pytest\n\nfrom orderdesk.errors import OrderStateError, ValidationError\nfrom orderdesk.services import refunds as refunds_service\nfrom tests.factories import make_order\n\n\ndef test_refund_paid_order(conn):\n    order = make_order(conn, status=\"paid\")\n    refund = refunds_service.refund_order(conn, order[\"id\"], 1000, \"damaged\", \"tests\")\n    assert refund[\"amount_cents\"] == 1000\n    assert refunds_service.refund_summary(conn, order[\"id\"])[\"refunded_cents\"] == 1000\n\n\ndef test_cannot_refund_open_order(conn):\n    order = make_order(conn)\n    with pytest.raises(OrderStateError):\n        refunds_service.refund_order(conn, order[\"id\"], 100, \"changed mind\", \"tests\")\n\n\ndef test_cannot_refund_more_than_remaining(conn):\n    order = make_order(conn, status=\"paid\")\n    with pytest.raises(ValidationError):\n        refunds_service.refund_order(conn, order[\"id\"], order[\"total_cents\"] + 1, \"too much\", \"tests\")\n\n\ndef test_tax_portion_of_full_refund(conn):\n    order = make_order(conn, status=\"paid\")\n    refund = refunds_service.refund_order(conn, order[\"id\"], order[\"total_cents\"], \"full\", \"tests\")\n    assert refund[\"tax_portion_cents\"] == order[\"tax_cents\"]\n",
+     "id": "call_11",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/repositories/refunds.py"
+     },
+     "id": "call_12",
+     "name": "read_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_refund(conn: sqlite3.Connection, order_id: int, amount_cents: int, reason: str) -> int:\n    cursor = conn.execute(\n        \"INSERT INTO refunds (order_id, amount_cents, reason) VALUES (?, ?, ?)\",\n        (order_id, amount_cents, reason),\n    )\n    return int(cursor.lastrowid)\n\n\ndef refunds_for_order(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    rows = conn.execute(\"SELECT * FROM refunds WHERE order_id = ? ORDER BY id\", (order_id,))\n    return [dict(row) for row in rows]\n\n\ndef refunded_cents(conn: sqlite3.Connection, order_id: int) -> int:\n    row = conn.execute(\"SELECT COALESCE(SUM(amount_cents), 0) FROM refunds WHERE order_id = ?\", (order_id,)).fetchone()\n    return int(row[0])\n",
+     "id": "call_12",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "The reports module is `orderdesk/services/reports.py`. I'll add the function there, using the existing `round_div` helper for the half-up rounding.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "from typing import Any\n\nfrom orderdesk.money import round_div\n\n\ndef refund_rate_percent(conn: sqlite3.Connection) -> int:\n    \"\"\"Refunds as a whole percent of revenue, rounded half up.\n\n    Revenue is the sum of totals for paid and shipped orders; refunded is the sum of all\n    refunds recorded against those orders. Returns 0 when there is no revenue.\n    \"\"\"\n    row = conn.execute(\n        \"SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE status IN ('paid', 'shipped')\"\n    ).fetchone()\n    revenue_cents = int(row[0])\n    if revenue_cents == 0:\n        return 0\n    row = conn.execute(\n        \"SELECT COALESCE(SUM(r.amount_cents), 0) FROM refunds r \"\n        \"JOIN orders o ON o.id = r.order_id WHERE o.status IN ('paid', 'shipped')\"\n    ).fetchone()\n    refunded_cents = int(row[0])\n    return round_div(refunded_cents * 100, revenue_cents)\n\n\ndef daily_revenue_cents",
+      "old": "from typing import Any\n\n\ndef daily_revenue_cents",
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_13",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/repositories/orders.py"
+     },
+     "id": "call_14",
+     "name": "read_file"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/reports.py",
+     "id": "call_13",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_order(conn: sqlite3.Connection, customer_id: int, subtotal_cents: int, tax_cents: int, total_cents: int) -> int:\n    cursor = conn.execute(\n        \"INSERT INTO orders (customer_id, subtotal_cents, tax_cents, total_cents) VALUES (?, ?, ?, ?)\",\n        (customer_id, subtotal_cents, tax_cents, total_cents),\n    )\n    return int(cursor.lastrowid)\n\n\ndef insert_item(conn: sqlite3.Connection, order_id: int, sku: str, quantity: int, unit_price_cents: int) -> int:\n    cursor = conn.execute(\n        \"INSERT INTO order_items (order_id, sku, quantity, unit_price_cents) VALUES (?, ?, ?, ?)\",\n        (order_id, sku, quantity, unit_price_cents),\n    )\n    return int(cursor.lastrowid)\n\n\ndef get_order_row(conn: sqlite3.Connection, order_id: int) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n    return dict(row) if row else None\n\n\ndef items_for_order(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    rows = conn.execute(\"SELECT * FROM order_items WHERE order_id = ? ORDER BY id\", (order_id,))\n    return [dict(row) for row in rows]\n\n\ndef list_order_rows(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    status: str | None = None,\n    limit: int = 50,\n    offset: int = 0,\n) -> list[dict[str, Any]]:\n    sql = \"SELECT * FROM orders WHERE 1 = 1\"\n    args: list[Any] = []\n    if status is not None:\n        sql += \" AND status = ?\"\n        args.append(status)\n    if customer_id is not None:\n        sql += \" AND customer_id = ?\"\n        args.append(customer_id)\n    sql += \" ORDER BY id LIMIT ? OFFSET ?\"\n    args.extend([limit, offset])\n    return [dict(row) for row in conn.execute(sql, args)]\n\n\ndef update_status(conn: sqlite3.Connection, order_id: int, status: str) -> None:\n    conn.execute(\n        \"UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?\",\n        (status, order_id),\n    )\n",
+     "id": "call_14",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "Now I'll check how `create_order` computes totals, so the test can use exact amounts.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/orders.py"
+     },
+     "id": "call_15",
+     "name": "read_file"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit, money\nfrom orderdesk.config import get_settings\nfrom orderdesk.errors import NotFound, OrderStateError, ValidationError\nfrom orderdesk.http import get_json\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\n\n\ndef create_order(conn: sqlite3.Connection, customer_id: int, items: list[dict[str, Any]], actor: str) -> dict[str, Any]:\n    \"\"\"Create an open order. Each item has sku, quantity and unit_price_cents.\"\"\"\n    if customers_repo.get_customer(conn, customer_id) is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    if not items:\n        raise ValidationError(\"an order needs at least one item\")\n    subtotal_cents = 0\n    for item in items:\n        if item[\"quantity\"] <= 0:\n            raise ValidationError(\"quantity must be positive\")\n        subtotal_cents += item[\"quantity\"] * item[\"unit_price_cents\"]\n    tax_cents = money.apply_bps(subtotal_cents, get_settings().tax_rate_bps)\n    with conn:\n        order_id = orders_repo.insert_order(conn, customer_id, subtotal_cents, tax_cents, subtotal_cents + tax_cents)\n        for item in items:\n            orders_repo.insert_item(conn, order_id, item[\"sku\"], item[\"quantity\"], item[\"unit_price_cents\"])\n        audit.record(conn, actor, \"order.created\", \"order\", order_id, {\"total_cents\": subtotal_cents + tax_cents})\n    return get_order(conn, order_id)\n\n\ndef get_order(conn: sqlite3.Connection, order_id: int) -> dict[str, Any]:\n    order = orders_repo.get_order_row(conn, order_id)\n    if order is None:\n        raise NotFound(f\"order {order_id} not found\")\n    order[\"items\"] = orders_repo.items_for_order(conn, order_id)\n    return order\n\n\ndef list_orders(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    status: str | None = None,\n    page: int = 1,\n    page_size: int = 20,\n) -> list[dict[str, Any]]:\n    return orders_repo.list_order_rows(conn, customer_id, status, limit=page_size, offset=max(page - 1, 0) * page_size)\n\n\ndef _transition(conn: sqlite3.Connection, order_id: int, allowed_from: tuple[str, ...], new_status: str, actor: str) -> dict[str, Any]:\n    order = get_order(conn, order_id)\n    if order[\"status\"] not in allowed_from:\n        raise OrderStateError(f\"cannot move an order from {order['status']} to {new_status}\")\n    with conn:\n        orders_repo.update_status(conn, order_id, new_status)\n        audit.record(conn, actor, f\"order.{new_status}\", \"order\", order_id, {\"from\": order[\"status\"]})\n    return get_order(conn, order_id)\n\n\ndef mark_paid(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\",), \"paid\", actor)\n\n\ndef ship_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"paid\",), \"shipped\", actor)\n\n\ndef cancel_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\", \"paid\", \"shipped\"), \"cancelled\", actor)\n\n\ndef estimate_shipping(conn: sqlite3.Connection, order_id: int) -> int:\n    \"\"\"Ask the warehouse service what shipping costs for this order, in cents.\"\"\"\n    get_order(conn, order_id)\n    base = get_settings().warehouse_url\n    if not base:\n        raise ValidationError(\"warehouse service is not configured\")\n    answer = get_json(f\"{base}/rates?order_id={order_id}\")\n    return int(answer[\"shipping_cents\"])\n",
+     "id": "call_15",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "The function is in place. Next I'll add a test that covers the empty case, half-up rounding, and exclusion of unpaid or cancelled orders. I'll build exact totals with the repository layer so the rounding boundary is precise.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "from orderdesk.repositories import orders as orders_repo\nfrom orderdesk.repositories import refunds as refunds_repo\nfrom orderdesk.services import reports as reports_service\nfrom orderdesk.services import refunds as refunds_service\nfrom tests.factories import make_customer, make_order\n\n\ndef _order_with_total(conn, total_cents, status):\n    customer = make_customer(conn)\n    order_id = orders_repo.insert_order(conn, customer[\"id\"], total_cents, 0, total_cents)\n    orders_repo.update_status(conn, order_id, status)\n    conn.commit()\n    return order_id\n\n\ndef test_refund_rate_is_zero_without_revenue(conn):\n    assert reports_service.refund_rate_percent(conn) == 0\n\n\ndef test_refund_rate_ignores_open_orders(conn):\n    make_order(conn)\n    assert reports_service.refund_rate_percent(conn) == 0\n\n\ndef test_refund_rate_counts_refunds_on_paid_and_shipped_orders(conn):\n    paid = make_order(conn, status=\"paid\")\n    shipped = make_order(conn, status=\"shipped\")\n    revenue = paid[\"total_cents\"] + shipped[\"total_cents\"]\n    refunds_service.refund_order(conn, paid[\"id\"], paid[\"total_cents\"], \"full\", \"tests\")\n    refunds_service.refund_order(conn, shipped[\"id\"], shipped[\"total_cents\"] // 2, \"partial\", \"tests\")\n    refunded = paid[\"total_cents\"] + shipped[\"total_cents\"] // 2\n    expected = (refunded * 100 * 2 + revenue) // (2 * revenue)\n    assert reports_service.refund_rate_percent(conn) == expected\n\n\ndef test_refund_rate_rounds_half_up(conn):\n    # 1 of 200 is exactly 0.5 percent, which rounds up to 1.\n    order_id = _order_with_total(conn, 200, \"paid\")\n    refunds_repo.insert_refund(conn, order_id, 1, \"half\")\n    conn.commit()\n    assert reports_service.refund_rate_percent(conn) == 1\n\n\ndef test_refund_rate_rounds_down_below_half(conn):\n    # 1 of 201 is about 0.498 percent, which rounds down to 0.\n    order_id = _order_with_total(conn, 201, \"paid\")\n    refunds_repo.insert_refund(conn, order_id, 1, \"small\")\n    conn.commit()\n    assert reports_service.refund_rate_percent(conn) == 0\n\n\ndef test_refund_rate_excludes_refunds_on_cancelled_orders(conn):\n    paid_id = _order_with_total(conn, 1000, \"paid\")\n    cancelled_id = _order_with_total(conn, 1000, \"cancelled\")\n    refunds_repo.insert_refund(conn, paid_id, 100, \"paid refund\")\n    refunds_repo.insert_refund(conn, cancelled_id, 500, \"cancelled refund\")\n    conn.commit()\n    assert reports_service.refund_rate_percent(conn) == 10\n",
+      "path": "tests/test_reports_refund_rate.py"
+     },
+     "id": "call_16",
+     "name": "write_file"
+    },
+    {
+     "arguments": {},
+     "id": "call_17",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "wrote tests/test_reports_refund_rate.py (2400 characters)",
+     "id": "call_16",
+     "is_error": false,
+     "name": "write_file"
+    },
+    {
+     "content": "..................................                                       [100%]\n34 passed in 1.23s",
+     "id": "call_17",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "All 34 tests pass, including the six new ones for this function.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Added `refund_rate_percent(conn)` to `orderdesk/services/reports.py`, which returns refunds on paid/shipped orders as a half-up whole percent of their revenue (0 when there is none), using the existing `money.round_div` helper, and added `tests/test_reports_refund_rate.py` covering the empty case, rounding at both sides of half, and exclusion of open/cancelled orders; all 34 tests pass."
+     },
+     "id": "call_18",
+     "name": "finish"
+    }
+   ],
+   "turn": 8
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_18",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 8
+  }
+ ],
+ "turns": 8,
+ "usage": {
+  "cache_read_tokens": 44868,
+  "cache_write_tokens": 10586,
+  "input_tokens": 18,
+  "output_tokens": 4653
+ },
+ "variant": "short_check"
+}

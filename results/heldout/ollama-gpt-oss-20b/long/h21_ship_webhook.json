@@ -1,0 +1,300 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [
+    "[tests] tests/: no new test function was added under tests/"
+   ],
+   "passed": false
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/services/orders.py\n+++ b/orderdesk/services/orders.py\n@@ -64,7 +64,18 @@\n \n \n def ship_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n-    return _transition(conn, order_id, (\"paid\",), \"shipped\", actor)\n+    \"\"\"Mark an order as shipped and notify the front\u2011end via webhook if configured.\"\"\"\n+    order = _transition(conn, order_id, (\"paid\",), \"shipped\", actor)\n+    # Notify the front\u2011end if a webhook URL is configured.\n+    webhook_url = get_settings().webhook_url\n+    if webhook_url:\n+        try:\n+            from orderdesk.http import post_json\n+            post_json(webhook_url, {\"event\": \"order.shipped\", \"order_id\": order[\"id\"]})\n+        except Exception:\n+            # Fail silently \u2013 the order must still be shipped.\n+            pass\n+    return order\n \n \n def cancel_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n",
+ "duration_s": 56.5,
+ "error": "",
+ "files_changed": [
+  "orderdesk/services/orders.py"
+ ],
+ "finished_at": "2026-12-17T23:49:52",
+ "model": "ollama:gpt-oss:20b",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "Added webhook notification to ship_order, ensuring order is shipped even if webhook fails.",
+ "task": "h21_ship_webhook",
+ "test_runs": 1,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "depth": 2,
+      "path": ""
+     },
+     "id": "call_1",
+     "name": "list_files"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 400,
+      "line_start": 1,
+      "path": "orderdesk/services/orders.py"
+     },
+     "id": "call_1",
+     "name": "open_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "unknown tool 'open_file'; the tools are list_files, read_file, write_file, edit_file, run_tests, finish",
+     "id": "call_1",
+     "is_error": true,
+     "name": "open_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 400,
+      "line_start": 1,
+      "path": "orderdesk/services/orders.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit, money\nfrom orderdesk.config import get_settings\nfrom orderdesk.errors import NotFound, OrderStateError, ValidationError\nfrom orderdesk.http import get_json\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\n\n\ndef create_order(conn: sqlite3.Connection, customer_id: int, items: list[dict[str, Any]], actor: str) -> dict[str, Any]:\n    \"\"\"Create an open order. Each item has sku, quantity and unit_price_cents.\"\"\"\n    if customers_repo.get_customer(conn, customer_id) is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    if not items:\n        raise ValidationError(\"an order needs at least one item\")\n    subtotal_cents = 0\n    for item in items:\n        if item[\"quantity\"] <= 0:\n            raise ValidationError(\"quantity must be positive\")\n        subtotal_cents += item[\"quantity\"] * item[\"unit_price_cents\"]\n    tax_cents = money.apply_bps(subtotal_cents, get_settings().tax_rate_bps)\n    with conn:\n        order_id = orders_repo.insert_order(conn, customer_id, subtotal_cents, tax_cents, subtotal_cents + tax_cents)\n        for item in items:\n            orders_repo.insert_item(conn, order_id, item[\"sku\"], item[\"quantity\"], item[\"unit_price_cents\"])\n        audit.record(conn, actor, \"order.created\", \"order\", order_id, {\"total_cents\": subtotal_cents + tax_cents})\n    return get_order(conn, order_id)\n\n\ndef get_order(conn: sqlite3.Connection, order_id: int) -> dict[str, Any]:\n    order = orders_repo.get_order_row(conn, order_id)\n    if order is None:\n        raise NotFound(f\"order {order_id} not found\")\n    order[\"items\"] = orders_repo.items_for_order(conn, order_id)\n    return order\n\n\ndef list_orders(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    status: str | None = None,\n    page: int = 1,\n    page_size: int = 20,\n) -> list[dict[str, Any]]:\n    return orders_repo.list_order_rows(conn, customer_id, status, limit=page_size, offset=max(page - 1, 0) * page_size)\n\n\ndef _transition(conn: sqlite3.Connection, order_id: int, allowed_from: tuple[str, ...], new_status: str, actor: str) -> dict[str, Any]:\n    order = get_order(conn, order_id)\n    if order[\"status\"] not in allowed_from:\n        raise OrderStateError(f\"cannot move an order from {order['status']} to {new_status}\")\n    with conn:\n        orders_repo.update_status(conn, order_id, new_status)\n        audit.record(conn, actor, f\"order.{new_status}\", \"order\", order_id, {\"from\": order[\"status\"]})\n    return get_order(conn, order_id)\n\n\ndef mark_paid(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\",), \"paid\", actor)\n\n\ndef ship_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"paid\",), \"shipped\", actor)\n\n\ndef cancel_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\", \"paid\", \"shipped\"), \"cancelled\", actor)\n\n\ndef estimate_shipping(conn: sqlite3.Connection, order_id: int) -> int:\n    \"\"\"Ask the warehouse service what shipping costs for this order, in cents.\"\"\"\n    get_order(conn, order_id)\n    base = get_settings().warehouse_url\n    if not base:\n        raise ValidationError(\"warehouse service is not configured\")\n    answer = get_json(f\"{base}/rates?order_id={order_id}\")\n    return int(answer[\"shipping_cents\"])\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "Need to send webhook after ship. Use get_settings().ORDERDESK_WEBHOOK_URL? check config.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 200,
+      "line_start": 1,
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Settings, read from the environment on every call so tests can override them.\"\"\"\n\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\nimport os\n\n\n@dataclass(frozen=True)\nclass Settings:\n    db_path: str\n    tax_rate_bps: int\n    warehouse_url: str\n    webhook_url: str\n\n\ndef get_settings() -> Settings:\n    return Settings(\n        db_path=os.environ.get(\"ORDERDESK_DB\", \"orderdesk.db\"),\n        tax_rate_bps=int(os.environ.get(\"ORDERDESK_TAX_BPS\", \"825\")),\n        warehouse_url=os.environ.get(\"ORDERDESK_WAREHOUSE_URL\", \"\"),\n        webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n    )\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 200,
+      "line_start": 1,
+      "path": "orderdesk/http.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Outbound HTTP. Every call to another service goes through these helpers.\"\"\"\n\nfrom __future__ import annotations\n\nfrom typing import Any\n\nimport httpx\n\nTIMEOUT_SECONDS = 5\n\n\ndef get_json(url: str) -> Any:\n    response = httpx.get(url, timeout=TIMEOUT_SECONDS)\n    response.raise_for_status()\n    return response.json()\n\n\ndef post_json(url: str, payload: dict[str, Any]) -> Any:\n    response = httpx.post(url, json=payload, timeout=TIMEOUT_SECONDS)\n    response.raise_for_status()\n    return response.json() if response.content else None\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "def ship_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    \"\"\"Mark an order as shipped and notify the front\u2011end via webhook if configured.\"\"\"\n    order = _transition(conn, order_id, (\"paid\",), \"shipped\", actor)\n    # Notify the front\u2011end if a webhook URL is configured.\n    webhook_url = get_settings().webhook_url\n    if webhook_url:\n        try:\n            from orderdesk.http import post_json\n            post_json(webhook_url, {\"event\": \"order.shipped\", \"order_id\": order[\"id\"]})\n        except Exception:\n            # Fail silently \u2013 the order must still be shipped.\n            pass\n    return order",
+      "old": "def ship_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"paid\",), \"shipped\", actor)",
+      "path": "orderdesk/services/orders.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/orders.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": ""
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "............................                                             [100%]\n28 passed in 1.13s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "Implemented webhook notification in `ship_order`: after status transition, POST to configured URL, silently ignore failures. All tests pass.",
+   "tool_calls": [],
+   "turn": 8
+  },
+  {
+   "role": "user",
+   "text": "Use the tools to continue, or call `finish` if you are done.",
+   "turn": 8
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Added webhook notification to ship_order, ensuring order is shipped even if webhook fails."
+     },
+     "id": "call_1",
+     "name": "finish"
+    }
+   ],
+   "turn": 9
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_1",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 9
+  }
+ ],
+ "turns": 9,
+ "usage": {
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "input_tokens": 25866,
+  "output_tokens": 625
+ },
+ "variant": "long"
+}

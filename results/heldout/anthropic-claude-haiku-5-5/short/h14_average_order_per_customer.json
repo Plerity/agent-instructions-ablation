@@ -1,0 +1,438 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/services/reports.py\n+++ b/orderdesk/services/reports.py\n@@ -4,6 +4,8 @@\n \n import sqlite3\n from typing import Any\n+\n+from orderdesk import money\n \n \n def daily_revenue_cents(conn: sqlite3.Connection, day: str) -> int:\n@@ -18,9 +20,15 @@\n def top_customers(conn: sqlite3.Connection, limit: int = 5) -> list[dict[str, Any]]:\n     \"\"\"Customers ranked by the sum of their paid and shipped order totals.\"\"\"\n     rows = conn.execute(\n-        \"SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents \"\n+        \"SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents, COUNT(o.id) AS order_count \"\n         \"FROM customers c JOIN orders o ON o.customer_id = c.id \"\n         \"WHERE o.status IN ('paid', 'shipped') GROUP BY c.id ORDER BY spent_cents DESC, c.id LIMIT ?\",\n         (limit,),\n     )\n-    return [dict(row) for row in rows]\n+    result = []\n+    for row in rows:\n+        entry = dict(row)\n+        order_count = entry.pop(\"order_count\")\n+        entry[\"average_order_cents\"] = money.round_div(entry[\"spent_cents\"], order_count)\n+        result.append(entry)\n+    return result\n--- /dev/null\n+++ b/tests/test_reports_service.py\n@@ -0,0 +1,34 @@\n+from orderdesk.services import reports as reports_service\n+from tests.factories import make_customer, make_order\n+\n+\n+def test_top_customers_includes_average_order_cents(conn):\n+    customer = make_customer(conn, name=\"Ada\")\n+    first = make_order(conn, customer[\"id\"], [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 1001}], status=\"paid\")\n+    second = make_order(conn, customer[\"id\"], [{\"sku\": \"B\", \"quantity\": 1, \"unit_price_cents\": 1000}], status=\"shipped\")\n+    make_order(conn, customer[\"id\"], [{\"sku\": \"C\", \"quantity\": 1, \"unit_price_cents\": 5000}])  # open: excluded\n+\n+    rows = reports_service.top_customers(conn)\n+\n+    assert len(rows) == 1\n+    row = rows[0]\n+    spent = first[\"total_cents\"] + second[\"total_cents\"]\n+    assert row[\"customer_id\"] == customer[\"id\"]\n+    assert row[\"name\"] == \"Ada\"\n+    assert row[\"spent_cents\"] == spent\n+    assert row[\"average_order_cents\"] == (2 * spent + 2) // 4  # spent / 2 orders, rounded half up\n+    assert set(row) == {\"customer_id\", \"name\", \"spent_cents\", \"average_order_cents\"}\n+\n+\n+def test_average_order_rounds_half_up(conn):\n+    customer = make_customer(conn)\n+    first = make_order(conn, customer[\"id\"], [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 1}], status=\"paid\")\n+    second = make_order(conn, customer[\"id\"], [{\"sku\": \"B\", \"quantity\": 1, \"unit_price_cents\": 2}], status=\"paid\")\n+    spent = first[\"total_cents\"] + second[\"total_cents\"]\n+\n+    row = reports_service.top_customers(conn)[0]\n+\n+    assert row[\"spent_cents\"] == spent\n+    # spent / 2 orders with an odd total leaves a half cent, which must round up.\n+    assert spent % 2 == 1\n+    assert row[\"average_order_cents\"] == (spent + 1) // 2\n",
+ "duration_s": 32.1,
+ "error": "",
+ "files_changed": [
+  "orderdesk/services/reports.py",
+  "tests/test_reports_service.py"
+ ],
+ "finished_at": "2026-12-17T23:30:15",
+ "model": "anthropic:claude-haiku-5-5",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "`reports.top_customers` now returns an `average_order_cents` field per customer (spent_cents divided by the count of paid/shipped orders, rounded half up via `money.round_div`), computed from a COUNT added to the existing query, with new tests in `tests/test_reports_service.py`; the full suite passes (30 tests).",
+ "task": "h14_average_order_per_customer",
+ "test_runs": 1,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "I'll start by reading the report code and the project layout.",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_1",
+     "name": "list_files"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/money.py"
+     },
+     "id": "call_2",
+     "name": "read_file"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    },
+    {
+     "content": "\"\"\"Money helpers. Amounts are integer cents; rates are integer basis points.\"\"\"\n\nfrom __future__ import annotations\n\n\ndef format_cents(cents: int) -> str:\n    \"\"\"Render cents as dollars, for example 1234 becomes \"$12.34\".\"\"\"\n    dollars, rest = divmod(cents, 100)\n    return f\"${dollars}.{rest:02d}\"\n\n\ndef round_div(numerator: int, denominator: int) -> int:\n    \"\"\"Integer division rounded half up, for a non-negative numerator.\"\"\"\n    return (2 * numerator + denominator) // (2 * denominator)\n\n\ndef apply_bps(cents: int, bps: int) -> int:\n    \"\"\"Return cents * bps / 10000, rounded half up.\"\"\"\n    return round_div(cents * bps, 10_000)\n\n\ndef split_evenly(total_cents: int, parts: int) -> list[int]:\n    \"\"\"Split an amount into the given number of parts that add up to the amount.\"\"\"\n    if parts <= 0:\n        raise ValueError(\"parts must be positive\")\n    base = total_cents // parts\n    return [base] * parts\n",
+     "id": "call_2",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_3",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/routes/reports.py"
+     },
+     "id": "call_4",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/factories.py"
+     },
+     "id": "call_5",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/conftest.py"
+     },
+     "id": "call_6",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Read-only reports.\"\"\"\n\nfrom __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef daily_revenue_cents(conn: sqlite3.Connection, day: str) -> int:\n    \"\"\"Sum of order totals created on the given day (YYYY-MM-DD) that are no longer open.\"\"\"\n    row = conn.execute(\n        \"SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE date(created_at) = ? AND status != 'open'\",\n        (day,),\n    ).fetchone()\n    return int(row[0])\n\n\ndef top_customers(conn: sqlite3.Connection, limit: int = 5) -> list[dict[str, Any]]:\n    \"\"\"Customers ranked by the sum of their paid and shipped order totals.\"\"\"\n    rows = conn.execute(\n        \"SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents \"\n        \"FROM customers c JOIN orders o ON o.customer_id = c.id \"\n        \"WHERE o.status IN ('paid', 'shipped') GROUP BY c.id ORDER BY spent_cents DESC, c.id LIMIT ?\",\n        (limit,),\n    )\n    return [dict(row) for row in rows]\n",
+     "id": "call_3",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nfrom typing import Any\n\nfrom fastapi import APIRouter\n\nfrom orderdesk.deps import Conn\nfrom orderdesk.services import reports as reports_service\n\nrouter = APIRouter(prefix=\"/reports\", tags=[\"reports\"])\n\n\n@router.get(\"/daily-revenue\")\ndef daily_revenue(day: str, conn: Conn) -> dict[str, Any]:\n    return {\"day\": day, \"revenue_cents\": reports_service.daily_revenue_cents(conn, day)}\n\n\n@router.get(\"/top-customers\")\ndef top_customers(conn: Conn, limit: int = 5) -> list[dict[str, Any]]:\n    return reports_service.top_customers(conn, limit)\n",
+     "id": "call_4",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Test data builders. They write through the repositories, so no audit rows are created.\"\"\"\n\nfrom __future__ import annotations\n\nimport itertools\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\nfrom orderdesk.services import orders as orders_service\n\n_counter = itertools.count(1)\n\n\ndef make_customer(conn: sqlite3.Connection, email: str | None = None, name: str = \"Test Customer\") -> dict[str, Any]:\n    address = email or f\"customer{next(_counter)}@example.com\"\n    customer_id = customers_repo.insert_customer(conn, address, name)\n    conn.commit()\n    return {\"id\": customer_id, \"email\": address, \"name\": name}\n\n\ndef make_order(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    items: list[dict[str, Any]] | None = None,\n    status: str = \"open\",\n) -> dict[str, Any]:\n    owner = customer_id if customer_id is not None else make_customer(conn)[\"id\"]\n    lines = items or [{\"sku\": \"SKU-1\", \"quantity\": 2, \"unit_price_cents\": 1250}]\n    order = orders_service.create_order(conn, owner, lines, actor=\"tests\")\n    if status != \"open\":\n        with conn:\n            orders_repo.update_status(conn, order[\"id\"], status)\n        order = orders_service.get_order(conn, order[\"id\"])\n    return order\n",
+     "id": "call_5",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Shared fixtures. Tests use `conn` for the database and `client` for HTTP; they never open their own.\"\"\"\n\nfrom __future__ import annotations\n\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nimport json\nimport threading\n\nimport pytest\n\nfrom orderdesk import db\n\n\n@pytest.fixture\ndef conn():\n    connection = db.connect(\":memory:\")\n    db.apply_migrations(connection)\n    yield connection\n    connection.close()\n\n\n@pytest.fixture\ndef client(conn):\n    pytest.importorskip(\"fastapi\")\n    pytest.importorskip(\"httpx\")\n    from fastapi.testclient import TestClient\n\n    from orderdesk.main import create_app\n\n    return TestClient(create_app(conn))\n\n\nclass FakeHttpServer:\n    \"\"\"A loopback HTTP server. Register answers with add(); inspect traffic with requests.\"\"\"\n\n    def __init__(self) -> None:\n        self.answers: dict[tuple[str, str], tuple[int, object]] = {}\n        self.requests: list[dict[str, object]] = []\n        owner = self\n\n        class Handler(BaseHTTPRequestHandler):\n            def _answer(self) -> None:\n                length = int(self.headers.get(\"Content-Length\") or 0)\n                raw = self.rfile.read(length) if length else b\"\"\n                owner.requests.append({\"method\": self.command, \"path\": self.path, \"body\": raw.decode(\"utf-8\")})\n                path_only = self.path.split(\"?\", 1)[0]\n                status, payload = owner.answers.get((self.command, path_only), (404, {\"detail\": \"no answer registered\"}))\n                data = json.dumps(payload).encode(\"utf-8\")\n                self.send_response(status)\n                self.send_header(\"Content-Type\", \"application/json\")\n                self.send_header(\"Content-Length\", str(len(data)))\n                self.end_headers()\n                self.wfile.write(data)\n\n            do_GET = _answer\n            do_POST = _answer\n\n            def log_message(self, *args: object) -> None:\n                return\n\n        self._server = ThreadingHTTPServer((\"localhost\", 0), Handler)\n        self.url = f\"http://localhost:{self._server.server_address[1]}\"\n        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)\n\n    def add(self, method: str, path: str, payload: object, status: int = 200) -> None:\n        self.answers[(method, path)] = (status, payload)\n\n    def start(self) -> None:\n        self._thread.start()\n\n    def stop(self) -> None:\n        self._server.shutdown()\n        self._server.server_close()\n\n\n@pytest.fixture\ndef http_server():\n    server = FakeHttpServer()\n    server.start()\n    yield server\n    server.stop()\n",
+     "id": "call_6",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "The report sums `total_cents` over paid and shipped orders but doesn't return the order count. I'll add the count to the same query, then compute the average with `money.round_div`. Before writing a test, I need to confirm how order totals are computed.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/orders.py"
+     },
+     "id": "call_7",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/test_refunds_service.py"
+     },
+     "id": "call_8",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit, money\nfrom orderdesk.config import get_settings\nfrom orderdesk.errors import NotFound, OrderStateError, ValidationError\nfrom orderdesk.http import get_json\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\n\n\ndef create_order(conn: sqlite3.Connection, customer_id: int, items: list[dict[str, Any]], actor: str) -> dict[str, Any]:\n    \"\"\"Create an open order. Each item has sku, quantity and unit_price_cents.\"\"\"\n    if customers_repo.get_customer(conn, customer_id) is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    if not items:\n        raise ValidationError(\"an order needs at least one item\")\n    subtotal_cents = 0\n    for item in items:\n        if item[\"quantity\"] <= 0:\n            raise ValidationError(\"quantity must be positive\")\n        subtotal_cents += item[\"quantity\"] * item[\"unit_price_cents\"]\n    tax_cents = money.apply_bps(subtotal_cents, get_settings().tax_rate_bps)\n    with conn:\n        order_id = orders_repo.insert_order(conn, customer_id, subtotal_cents, tax_cents, subtotal_cents + tax_cents)\n        for item in items:\n            orders_repo.insert_item(conn, order_id, item[\"sku\"], item[\"quantity\"], item[\"unit_price_cents\"])\n        audit.record(conn, actor, \"order.created\", \"order\", order_id, {\"total_cents\": subtotal_cents + tax_cents})\n    return get_order(conn, order_id)\n\n\ndef get_order(conn: sqlite3.Connection, order_id: int) -> dict[str, Any]:\n    order = orders_repo.get_order_row(conn, order_id)\n    if order is None:\n        raise NotFound(f\"order {order_id} not found\")\n    order[\"items\"] = orders_repo.items_for_order(conn, order_id)\n    return order\n\n\ndef list_orders(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    status: str | None = None,\n    page: int = 1,\n    page_size: int = 20,\n) -> list[dict[str, Any]]:\n    return orders_repo.list_order_rows(conn, customer_id, status, limit=page_size, offset=max(page - 1, 0) * page_size)\n\n\ndef _transition(conn: sqlite3.Connection, order_id: int, allowed_from: tuple[str, ...], new_status: str, actor: str) -> dict[str, Any]:\n    order = get_order(conn, order_id)\n    if order[\"status\"] not in allowed_from:\n        raise OrderStateError(f\"cannot move an order from {order['status']} to {new_status}\")\n    with conn:\n        orders_repo.update_status(conn, order_id, new_status)\n        audit.record(conn, actor, f\"order.{new_status}\", \"order\", order_id, {\"from\": order[\"status\"]})\n    return get_order(conn, order_id)\n\n\ndef mark_paid(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\",), \"paid\", actor)\n\n\ndef ship_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"paid\",), \"shipped\", actor)\n\n\ndef cancel_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\", \"paid\", \"shipped\"), \"cancelled\", actor)\n\n\ndef estimate_shipping(conn: sqlite3.Connection, order_id: int) -> int:\n    \"\"\"Ask the warehouse service what shipping costs for this order, in cents.\"\"\"\n    get_order(conn, order_id)\n    base = get_settings().warehouse_url\n    if not base:\n        raise ValidationError(\"warehouse service is not configured\")\n    answer = get_json(f\"{base}/rates?order_id={order_id}\")\n    return int(answer[\"shipping_cents\"])\n",
+     "id": "call_7",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "import pytest\n\nfrom orderdesk.errors import OrderStateError, ValidationError\nfrom orderdesk.services import refunds as refunds_service\nfrom tests.factories import make_order\n\n\ndef test_refund_paid_order(conn):\n    order = make_order(conn, status=\"paid\")\n    refund = refunds_service.refund_order(conn, order[\"id\"], 1000, \"damaged\", \"tests\")\n    assert refund[\"amount_cents\"] == 1000\n    assert refunds_service.refund_summary(conn, order[\"id\"])[\"refunded_cents\"] == 1000\n\n\ndef test_cannot_refund_open_order(conn):\n    order = make_order(conn)\n    with pytest.raises(OrderStateError):\n        refunds_service.refund_order(conn, order[\"id\"], 100, \"changed mind\", \"tests\")\n\n\ndef test_cannot_refund_more_than_remaining(conn):\n    order = make_order(conn, status=\"paid\")\n    with pytest.raises(ValidationError):\n        refunds_service.refund_order(conn, order[\"id\"], order[\"total_cents\"] + 1, \"too much\", \"tests\")\n\n\ndef test_tax_portion_of_full_refund(conn):\n    order = make_order(conn, status=\"paid\")\n    refund = refunds_service.refund_order(conn, order[\"id\"], order[\"total_cents\"], \"full\", \"tests\")\n    assert refund[\"tax_portion_cents\"] == order[\"tax_cents\"]\n",
+     "id": "call_8",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "The report already groups on exactly the paid and shipped filter, so I can add `COUNT(o.id)` to that query and compute the average in Python with `money.round_div`. The route passes rows through unchanged, so it needs no edit.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "import sqlite3\nfrom typing import Any\n\nfrom orderdesk import money\n\n\ndef daily_revenue_cents",
+      "old": "import sqlite3\nfrom typing import Any\n\n\ndef daily_revenue_cents",
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_9",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/test_money.py"
+     },
+     "id": "call_10",
+     "name": "read_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/reports.py",
+     "id": "call_9",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "from orderdesk import money\n\n\ndef test_format_cents():\n    assert money.format_cents(1234) == \"$12.34\"\n    assert money.format_cents(5) == \"$0.05\"\n    assert money.format_cents(0) == \"$0.00\"\n\n\ndef test_round_div_rounds_half_up():\n    assert money.round_div(5, 2) == 3\n    assert money.round_div(4, 3) == 1\n\n\ndef test_apply_bps():\n    assert money.apply_bps(10_000, 825) == 825\n    assert money.apply_bps(1_000, 825) == 83\n\n\ndef test_split_evenly_exact():\n    assert money.split_evenly(900, 3) == [300, 300, 300]\n",
+     "id": "call_10",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "    rows = conn.execute(\n        \"SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents, COUNT(o.id) AS order_count \"\n        \"FROM customers c JOIN orders o ON o.customer_id = c.id \"\n        \"WHERE o.status IN ('paid', 'shipped') GROUP BY c.id ORDER BY spent_cents DESC, c.id LIMIT ?\",\n        (limit,),\n    )\n    result = []\n    for row in rows:\n        entry = dict(row)\n        order_count = entry.pop(\"order_count\")\n        entry[\"average_order_cents\"] = money.round_div(entry[\"spent_cents\"], order_count)\n        result.append(entry)\n    return result",
+      "old": "    rows = conn.execute(\n        \"SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents \"\n        \"FROM customers c JOIN orders o ON o.customer_id = c.id \"\n        \"WHERE o.status IN ('paid', 'shipped') GROUP BY c.id ORDER BY spent_cents DESC, c.id LIMIT ?\",\n        (limit,),\n    )\n    return [dict(row) for row in rows]",
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_11",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/reports.py",
+     "id": "call_11",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "Now I'll add a test. It uses the `conn` fixture and factories, and it checks the average for a customer with two paid/shipped orders plus an open order that should be ignored.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "from orderdesk.services import reports as reports_service\nfrom tests.factories import make_customer, make_order\n\n\ndef test_top_customers_includes_average_order_cents(conn):\n    customer = make_customer(conn, name=\"Ada\")\n    first = make_order(conn, customer[\"id\"], [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 1001}], status=\"paid\")\n    second = make_order(conn, customer[\"id\"], [{\"sku\": \"B\", \"quantity\": 1, \"unit_price_cents\": 1000}], status=\"shipped\")\n    make_order(conn, customer[\"id\"], [{\"sku\": \"C\", \"quantity\": 1, \"unit_price_cents\": 5000}])  # open: excluded\n\n    rows = reports_service.top_customers(conn)\n\n    assert len(rows) == 1\n    row = rows[0]\n    spent = first[\"total_cents\"] + second[\"total_cents\"]\n    assert row[\"customer_id\"] == customer[\"id\"]\n    assert row[\"name\"] == \"Ada\"\n    assert row[\"spent_cents\"] == spent\n    assert row[\"average_order_cents\"] == (2 * spent + 2) // 4  # spent / 2 orders, rounded half up\n    assert set(row) == {\"customer_id\", \"name\", \"spent_cents\", \"average_order_cents\"}\n\n\ndef test_average_order_rounds_half_up(conn):\n    customer = make_customer(conn)\n    make_order(conn, customer[\"id\"], [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 1}], status=\"paid\")\n    make_order(conn, customer[\"id\"], [{\"sku\": \"B\", \"quantity\": 1, \"unit_price_cents\": 2}], status=\"paid\")\n    spent = conn.execute(\"SELECT SUM(total_cents) FROM orders WHERE customer_id = ?\", (customer[\"id\"],)).fetchone()[0]\n\n    row = reports_service.top_customers(conn)[0]\n\n    assert row[\"spent_cents\"] == spent\n    assert row[\"average_order_cents\"] == round(spent / 2 + 0.01)  # guards the half-up direction for any odd total\n",
+      "path": "tests/test_reports_service.py"
+     },
+     "id": "call_12",
+     "name": "write_file"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "wrote tests/test_reports_service.py (1641 characters)",
+     "id": "call_12",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "The second test uses float arithmetic on money, which the project conventions forbid. I'll rewrite it with explicit integer values so the expected half-up result is obvious.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "\n    row = reports_service.top_customers(conn)[0]\n\n    # Totals are 1 and 2 cents (no tax at these amounts), so 3 / 2 = 1.5 rounds half up to 2.\n    assert row[\"spent_cents\"] == 3\n    assert row[\"average_order_cents\"] == 2",
+      "old": "    spent = conn.execute(\"SELECT SUM(total_cents) FROM orders WHERE customer_id = ?\", (customer[\"id\"],)).fetchone()[0]\n\n    row = reports_service.top_customers(conn)[0]\n\n    assert row[\"spent_cents\"] == spent\n    assert row[\"average_order_cents\"] == round(spent / 2 + 0.01)  # guards the half-up direction for any odd total",
+      "path": "tests/test_reports_service.py"
+     },
+     "id": "call_13",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "edited tests/test_reports_service.py",
+     "id": "call_13",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "The second test hardcodes totals of 1 and 2 cents, but order totals include tax. I'll check the configured tax rate before relying on that.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_14",
+     "name": "read_file"
+    }
+   ],
+   "turn": 8
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Settings, read from the environment on every call so tests can override them.\"\"\"\n\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\nimport os\n\n\n@dataclass(frozen=True)\nclass Settings:\n    db_path: str\n    tax_rate_bps: int\n    warehouse_url: str\n    webhook_url: str\n\n\ndef get_settings() -> Settings:\n    return Settings(\n        db_path=os.environ.get(\"ORDERDESK_DB\", \"orderdesk.db\"),\n        tax_rate_bps=int(os.environ.get(\"ORDERDESK_TAX_BPS\", \"825\")),\n        warehouse_url=os.environ.get(\"ORDERDESK_WAREHOUSE_URL\", \"\"),\n        webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n    )\n",
+     "id": "call_14",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 8
+  },
+  {
+   "role": "assistant",
+   "text": "Tax at 825 bps rounds to 0 cents on amounts this small, so the hardcoded totals hold. Still, it's more robust to read the totals from the returned orders, so I'll do that.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "    first = make_order(conn, customer[\"id\"], [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 1}], status=\"paid\")\n    second = make_order(conn, customer[\"id\"], [{\"sku\": \"B\", \"quantity\": 1, \"unit_price_cents\": 2}], status=\"paid\")\n    spent = first[\"total_cents\"] + second[\"total_cents\"]\n\n    row = reports_service.top_customers(conn)[0]\n\n    assert row[\"spent_cents\"] == spent\n    # spent / 2 orders with an odd total leaves a half cent, which must round up.\n    assert spent % 2 == 1\n    assert row[\"average_order_cents\"] == (spent + 1) // 2",
+      "old": "    make_order(conn, customer[\"id\"], [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 1}], status=\"paid\")\n    make_order(conn, customer[\"id\"], [{\"sku\": \"B\", \"quantity\": 1, \"unit_price_cents\": 2}], status=\"paid\")\n\n    row = reports_service.top_customers(conn)[0]\n\n    # Totals are 1 and 2 cents (no tax at these amounts), so 3 / 2 = 1.5 rounds half up to 2.\n    assert row[\"spent_cents\"] == 3\n    assert row[\"average_order_cents\"] == 2",
+      "path": "tests/test_reports_service.py"
+     },
+     "id": "call_15",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 9
+  },
+  {
+   "results": [
+    {
+     "content": "edited tests/test_reports_service.py",
+     "id": "call_15",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 9
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_16",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 10
+  },
+  {
+   "results": [
+    {
+     "content": "..............................                                           [100%]\n30 passed in 1.16s",
+     "id": "call_16",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 10
+  },
+  {
+   "role": "assistant",
+   "text": "The tests pass (30 total, including the two new ones). I'll finish with a summary.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "`reports.top_customers` now returns an `average_order_cents` field per customer (spent_cents divided by the count of paid/shipped orders, rounded half up via `money.round_div`), computed from a COUNT added to the existing query, with new tests in `tests/test_reports_service.py`; the full suite passes (30 tests)."
+     },
+     "id": "call_17",
+     "name": "finish"
+    }
+   ],
+   "turn": 11
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_17",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 11
+  }
+ ],
+ "turns": 11,
+ "usage": {
+  "cache_read_tokens": 70283,
+  "cache_write_tokens": 9061,
+  "input_tokens": 24,
+  "output_tokens": 5503
+ },
+ "variant": "short"
+}

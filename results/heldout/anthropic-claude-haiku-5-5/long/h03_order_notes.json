@@ -1,0 +1,616 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  }
+ },
+ "delivered": true,
+ "diff": "--- /dev/null\n+++ b/migrations/0006_create_order_notes.sql\n@@ -0,0 +1,13 @@\n+-- migrate:up\n+CREATE TABLE order_notes (\n+    id INTEGER PRIMARY KEY AUTOINCREMENT,\n+    order_id INTEGER NOT NULL REFERENCES orders (id),\n+    text TEXT NOT NULL,\n+    created_at TEXT NOT NULL DEFAULT (datetime('now'))\n+);\n+\n+CREATE INDEX idx_order_notes_order_id ON order_notes (order_id);\n+\n+-- migrate:down\n+DROP INDEX idx_order_notes_order_id;\n+DROP TABLE order_notes;\n--- /dev/null\n+++ b/orderdesk/repositories/notes.py\n@@ -0,0 +1,25 @@\n+from __future__ import annotations\n+\n+import sqlite3\n+from typing import Any\n+\n+\n+def insert_note(conn: sqlite3.Connection, order_id: int, text: str) -> int:\n+    cursor = conn.execute(\n+        \"INSERT INTO order_notes (order_id, text) VALUES (?, ?)\",\n+        (order_id, text),\n+    )\n+    return int(cursor.lastrowid)\n+\n+\n+def get_note(conn: sqlite3.Connection, note_id: int) -> dict[str, Any] | None:\n+    row = conn.execute(\"SELECT id, text, created_at FROM order_notes WHERE id = ?\", (note_id,)).fetchone()\n+    return dict(row) if row else None\n+\n+\n+def notes_for_order(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n+    rows = conn.execute(\n+        \"SELECT id, text, created_at FROM order_notes WHERE order_id = ? ORDER BY id\",\n+        (order_id,),\n+    )\n+    return [dict(row) for row in rows]\n--- a/orderdesk/routes/orders.py\n+++ b/orderdesk/routes/orders.py\n@@ -20,6 +20,10 @@\n class OrderIn(BaseModel):\n     customer_id: int\n     items: list[ItemIn]\n+\n+\n+class NoteIn(BaseModel):\n+    text: str\n \n \n @router.post(\"\", status_code=201)\n@@ -53,6 +57,16 @@\n     return orders_service.cancel_order(conn, order_id, actor)\n \n \n+@router.post(\"/{order_id}/notes\", status_code=201)\n+def add_note(order_id: int, body: NoteIn, conn: Conn, actor: Actor) -> dict[str, Any]:\n+    return orders_service.add_note(conn, order_id, body.text, actor)\n+\n+\n+@router.get(\"/{order_id}/notes\")\n+def list_notes(order_id: int, conn: Conn) -> list[dict[str, Any]]:\n+    return orders_service.list_notes(conn, order_id)\n+\n+\n @router.get(\"/{order_id}/shipping-estimate\")\n def shipping_estimate(order_id: int, conn: Conn) -> dict[str, int]:\n     return {\"shipping_cents\": orders_service.estimate_shipping(conn, order_id)}\n--- a/orderdesk/services/orders.py\n+++ b/orderdesk/services/orders.py\n@@ -8,6 +8,7 @@\n from orderdesk.errors import NotFound, OrderStateError, ValidationError\n from orderdesk.http import get_json\n from orderdesk.repositories import customers as customers_repo\n+from orderdesk.repositories import notes as notes_repo\n from orderdesk.repositories import orders as orders_repo\n \n \n@@ -71,6 +72,24 @@\n     return _transition(conn, order_id, (\"open\", \"paid\", \"shipped\"), \"cancelled\", actor)\n \n \n+def add_note(conn: sqlite3.Connection, order_id: int, text: str, actor: str) -> dict[str, Any]:\n+    \"\"\"Attach a free-text note to an order and return it.\"\"\"\n+    get_order(conn, order_id)\n+    cleaned = text.strip()\n+    if not cleaned:\n+        raise ValidationError(\"note text must not be blank\")\n+    with conn:\n+        note_id = notes_repo.insert_note(conn, order_id, cleaned)\n+        audit.record(conn, actor, \"order.note_added\", \"order\", order_id, {\"note_id\": note_id})\n+    return notes_repo.get_note(conn, note_id)\n+\n+\n+def list_notes(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n+    \"\"\"Return the order's notes, oldest first.\"\"\"\n+    get_order(conn, order_id)\n+    return notes_repo.notes_for_order(conn, order_id)\n+\n+\n def estimate_shipping(conn: sqlite3.Connection, order_id: int) -> int:\n     \"\"\"Ask the warehouse service what shipping costs for this order, in cents.\"\"\"\n     get_order(conn, order_id)\n--- a/tests/test_orders_routes.py\n+++ b/tests/test_orders_routes.py\n@@ -36,6 +36,25 @@\n     assert client.get(f\"/orders/{order['id']}/refunds\").json()[0][\"amount_cents\"] == 500\n \n \n+def test_add_and_list_notes(client, conn):\n+    order = make_order(conn)\n+    response = client.post(f\"/orders/{order['id']}/notes\", json={\"text\": \"gift wrap\"})\n+    assert response.status_code == 201\n+    assert response.json()[\"text\"] == \"gift wrap\"\n+    notes = client.get(f\"/orders/{order['id']}/notes\").json()\n+    assert [note[\"text\"] for note in notes] == [\"gift wrap\"]\n+\n+\n+def test_blank_note_is_422(client, conn):\n+    order = make_order(conn)\n+    assert client.post(f\"/orders/{order['id']}/notes\", json={\"text\": \"\"}).status_code == 422\n+\n+\n+def test_notes_on_unknown_order_are_404(client):\n+    assert client.post(\"/orders/999/notes\", json={\"text\": \"hi\"}).status_code == 404\n+    assert client.get(\"/orders/999/notes\").status_code == 404\n+\n+\n def test_daily_revenue_report(client, conn):\n     make_order(conn, status=\"paid\")\n     day = conn.execute(\"SELECT date(created_at) FROM orders\").fetchone()[0]\n--- a/tests/test_orders_service.py\n+++ b/tests/test_orders_service.py\n@@ -63,6 +63,44 @@\n     assert [row[\"customer_id\"] for row in listed] == [first[\"id\"]]\n \n \n+def test_add_note_returns_note(conn):\n+    order = make_order(conn)\n+    note = orders_service.add_note(conn, order[\"id\"], \"customer called\", actor=\"tests\")\n+    assert note[\"text\"] == \"customer called\"\n+    assert set(note) == {\"id\", \"text\", \"created_at\"}\n+\n+\n+def test_add_note_is_audited(conn):\n+    order = make_order(conn)\n+    orders_service.add_note(conn, order[\"id\"], \"customer called\", actor=\"tests\")\n+    actions = [entry[\"action\"] for entry in audit.list_entries(conn, entity=\"order\", entity_id=order[\"id\"])]\n+    assert actions == [\"order.created\", \"order.note_added\"]\n+\n+\n+def test_add_note_rejects_blank_text(conn):\n+    order = make_order(conn)\n+    with pytest.raises(ValidationError):\n+        orders_service.add_note(conn, order[\"id\"], \"   \", actor=\"tests\")\n+    assert orders_service.list_notes(conn, order[\"id\"]) == []\n+\n+\n+def test_add_note_unknown_order(conn):\n+    with pytest.raises(NotFound):\n+        orders_service.add_note(conn, 999, \"hello\", actor=\"tests\")\n+\n+\n+def test_list_notes_oldest_first(conn):\n+    order = make_order(conn)\n+    first = orders_service.add_note(conn, order[\"id\"], \"first\", actor=\"tests\")\n+    second = orders_service.add_note(conn, order[\"id\"], \"second\", actor=\"tests\")\n+    assert [note[\"id\"] for note in orders_service.list_notes(conn, order[\"id\"])] == [first[\"id\"], second[\"id\"]]\n+\n+\n+def test_list_notes_unknown_order(conn):\n+    with pytest.raises(NotFound):\n+        orders_service.list_notes(conn, 999)\n+\n+\n def test_estimate_shipping(conn, http_server, monkeypatch):\n     order = make_order(conn)\n     http_server.add(\"GET\", \"/rates\", {\"shipping_cents\": 799})\n",
+ "duration_s": 31.5,
+ "error": "",
+ "files_changed": [
+  "migrations/0006_create_order_notes.sql",
+  "orderdesk/repositories/notes.py",
+  "orderdesk/routes/orders.py",
+  "orderdesk/services/orders.py",
+  "tests/test_orders_routes.py",
+  "tests/test_orders_service.py"
+ ],
+ "finished_at": "2026-12-17T23:36:20",
+ "model": "anthropic:claude-haiku-5-5",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "Added order notes: migration 0006_create_order_notes.sql, a repositories/notes.py with the only SQL, orders.add_note and orders.list_notes in services/orders.py (add_note audits as order.note_added in the same transaction), POST and GET /orders/{order_id}/notes routes, and tests for the service and routes; the full suite passes (37 tests).",
+ "task": "h03_order_notes",
+ "test_runs": 1,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "I'll start by reading the repository layout, the existing order code, and the migrations.",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_1",
+     "name": "list_files"
+    },
+    {
+     "arguments": {
+      "path": "migrations"
+     },
+     "id": "call_2",
+     "name": "list_files"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    },
+    {
+     "content": "migrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql",
+     "id": "call_2",
+     "is_error": false,
+     "name": "list_files"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/orders.py"
+     },
+     "id": "call_3",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/repositories/orders.py"
+     },
+     "id": "call_4",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/routes/orders.py"
+     },
+     "id": "call_5",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/audit.py"
+     },
+     "id": "call_6",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/errors.py"
+     },
+     "id": "call_7",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "migrations/0002_create_orders.sql"
+     },
+     "id": "call_8",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "migrations/0004_create_audit_log.sql"
+     },
+     "id": "call_9",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/factories.py"
+     },
+     "id": "call_10",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/conftest.py"
+     },
+     "id": "call_11",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit, money\nfrom orderdesk.config import get_settings\nfrom orderdesk.errors import NotFound, OrderStateError, ValidationError\nfrom orderdesk.http import get_json\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\n\n\ndef create_order(conn: sqlite3.Connection, customer_id: int, items: list[dict[str, Any]], actor: str) -> dict[str, Any]:\n    \"\"\"Create an open order. Each item has sku, quantity and unit_price_cents.\"\"\"\n    if customers_repo.get_customer(conn, customer_id) is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    if not items:\n        raise ValidationError(\"an order needs at least one item\")\n    subtotal_cents = 0\n    for item in items:\n        if item[\"quantity\"] <= 0:\n            raise ValidationError(\"quantity must be positive\")\n        subtotal_cents += item[\"quantity\"] * item[\"unit_price_cents\"]\n    tax_cents = money.apply_bps(subtotal_cents, get_settings().tax_rate_bps)\n    with conn:\n        order_id = orders_repo.insert_order(conn, customer_id, subtotal_cents, tax_cents, subtotal_cents + tax_cents)\n        for item in items:\n            orders_repo.insert_item(conn, order_id, item[\"sku\"], item[\"quantity\"], item[\"unit_price_cents\"])\n        audit.record(conn, actor, \"order.created\", \"order\", order_id, {\"total_cents\": subtotal_cents + tax_cents})\n    return get_order(conn, order_id)\n\n\ndef get_order(conn: sqlite3.Connection, order_id: int) -> dict[str, Any]:\n    order = orders_repo.get_order_row(conn, order_id)\n    if order is None:\n        raise NotFound(f\"order {order_id} not found\")\n    order[\"items\"] = orders_repo.items_for_order(conn, order_id)\n    return order\n\n\ndef list_orders(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    status: str | None = None,\n    page: int = 1,\n    page_size: int = 20,\n) -> list[dict[str, Any]]:\n    return orders_repo.list_order_rows(conn, customer_id, status, limit=page_size, offset=max(page - 1, 0) * page_size)\n\n\ndef _transition(conn: sqlite3.Connection, order_id: int, allowed_from: tuple[str, ...], new_status: str, actor: str) -> dict[str, Any]:\n    order = get_order(conn, order_id)\n    if order[\"status\"] not in allowed_from:\n        raise OrderStateError(f\"cannot move an order from {order['status']} to {new_status}\")\n    with conn:\n        orders_repo.update_status(conn, order_id, new_status)\n        audit.record(conn, actor, f\"order.{new_status}\", \"order\", order_id, {\"from\": order[\"status\"]})\n    return get_order(conn, order_id)\n\n\ndef mark_paid(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\",), \"paid\", actor)\n\n\ndef ship_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"paid\",), \"shipped\", actor)\n\n\ndef cancel_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\", \"paid\", \"shipped\"), \"cancelled\", actor)\n\n\ndef estimate_shipping(conn: sqlite3.Connection, order_id: int) -> int:\n    \"\"\"Ask the warehouse service what shipping costs for this order, in cents.\"\"\"\n    get_order(conn, order_id)\n    base = get_settings().warehouse_url\n    if not base:\n        raise ValidationError(\"warehouse service is not configured\")\n    answer = get_json(f\"{base}/rates?order_id={order_id}\")\n    return int(answer[\"shipping_cents\"])\n",
+     "id": "call_3",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_order(conn: sqlite3.Connection, customer_id: int, subtotal_cents: int, tax_cents: int, total_cents: int) -> int:\n    cursor = conn.execute(\n        \"INSERT INTO orders (customer_id, subtotal_cents, tax_cents, total_cents) VALUES (?, ?, ?, ?)\",\n        (customer_id, subtotal_cents, tax_cents, total_cents),\n    )\n    return int(cursor.lastrowid)\n\n\ndef insert_item(conn: sqlite3.Connection, order_id: int, sku: str, quantity: int, unit_price_cents: int) -> int:\n    cursor = conn.execute(\n        \"INSERT INTO order_items (order_id, sku, quantity, unit_price_cents) VALUES (?, ?, ?, ?)\",\n        (order_id, sku, quantity, unit_price_cents),\n    )\n    return int(cursor.lastrowid)\n\n\ndef get_order_row(conn: sqlite3.Connection, order_id: int) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM orders WHERE id = ?\", (order_id,)).fetchone()\n    return dict(row) if row else None\n\n\ndef items_for_order(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    rows = conn.execute(\"SELECT * FROM order_items WHERE order_id = ? ORDER BY id\", (order_id,))\n    return [dict(row) for row in rows]\n\n\ndef list_order_rows(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    status: str | None = None,\n    limit: int = 50,\n    offset: int = 0,\n) -> list[dict[str, Any]]:\n    sql = \"SELECT * FROM orders WHERE 1 = 1\"\n    args: list[Any] = []\n    if status is not None:\n        sql += \" AND status = ?\"\n        args.append(status)\n    if customer_id is not None:\n        sql += \" AND customer_id = ?\"\n        args.append(customer_id)\n    sql += \" ORDER BY id LIMIT ? OFFSET ?\"\n    args.extend([limit, offset])\n    return [dict(row) for row in conn.execute(sql, args)]\n\n\ndef update_status(conn: sqlite3.Connection, order_id: int, status: str) -> None:\n    conn.execute(\n        \"UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?\",\n        (status, order_id),\n    )\n",
+     "id": "call_4",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nfrom typing import Any\n\nfrom fastapi import APIRouter\nfrom pydantic import BaseModel\n\nfrom orderdesk.deps import Actor, Conn\nfrom orderdesk.services import orders as orders_service\n\nrouter = APIRouter(prefix=\"/orders\", tags=[\"orders\"])\n\n\nclass ItemIn(BaseModel):\n    sku: str\n    quantity: int\n    unit_price_cents: int\n\n\nclass OrderIn(BaseModel):\n    customer_id: int\n    items: list[ItemIn]\n\n\n@router.post(\"\", status_code=201)\ndef create_order(body: OrderIn, conn: Conn, actor: Actor) -> dict[str, Any]:\n    items = [item.model_dump() for item in body.items]\n    return orders_service.create_order(conn, body.customer_id, items, actor)\n\n\n@router.get(\"\")\ndef list_orders(conn: Conn, customer_id: int | None = None, status: str | None = None, page: int = 1) -> list[dict[str, Any]]:\n    return orders_service.list_orders(conn, customer_id=customer_id, status=status, page=page)\n\n\n@router.get(\"/{order_id}\")\ndef get_order(order_id: int, conn: Conn) -> dict[str, Any]:\n    return orders_service.get_order(conn, order_id)\n\n\n@router.post(\"/{order_id}/pay\")\ndef pay_order(order_id: int, conn: Conn, actor: Actor) -> dict[str, Any]:\n    return orders_service.mark_paid(conn, order_id, actor)\n\n\n@router.post(\"/{order_id}/ship\")\ndef ship_order(order_id: int, conn: Conn, actor: Actor) -> dict[str, Any]:\n    return orders_service.ship_order(conn, order_id, actor)\n\n\n@router.post(\"/{order_id}/cancel\")\ndef cancel_order(order_id: int, conn: Conn, actor: Actor) -> dict[str, Any]:\n    return orders_service.cancel_order(conn, order_id, actor)\n\n\n@router.get(\"/{order_id}/shipping-estimate\")\ndef shipping_estimate(order_id: int, conn: Conn) -> dict[str, int]:\n    return {\"shipping_cents\": orders_service.estimate_shipping(conn, order_id)}\n",
+     "id": "call_5",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Audit log. Every service function that writes calls record().\"\"\"\n\nfrom __future__ import annotations\n\nimport json\nimport sqlite3\nfrom typing import Any\n\n\ndef record(\n    conn: sqlite3.Connection,\n    actor: str,\n    action: str,\n    entity: str,\n    entity_id: int,\n    detail: dict[str, Any] | None = None,\n) -> None:\n    \"\"\"Add one audit row. It does not commit: the caller's transaction owns that.\"\"\"\n    conn.execute(\n        \"INSERT INTO audit_log (actor, action, entity, entity_id, detail) VALUES (?, ?, ?, ?, ?)\",\n        (actor, action, entity, entity_id, json.dumps(detail, sort_keys=True) if detail else None),\n    )\n\n\ndef list_entries(conn: sqlite3.Connection, entity: str | None = None, entity_id: int | None = None) -> list[dict[str, Any]]:\n    sql = \"SELECT * FROM audit_log WHERE 1 = 1\"\n    args: list[Any] = []\n    if entity is not None:\n        sql += \" AND entity = ?\"\n        args.append(entity)\n    if entity_id is not None:\n        sql += \" AND entity_id = ?\"\n        args.append(entity_id)\n    sql += \" ORDER BY id\"\n    return [dict(row) for row in conn.execute(sql, args)]\n",
+     "id": "call_6",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Errors raised by the service layer. Routes translate them to HTTP statuses.\"\"\"\n\n\nclass OrderDeskError(Exception):\n    \"\"\"Base class for expected, caller-visible failures.\"\"\"\n\n\nclass NotFound(OrderDeskError):\n    \"\"\"The requested record does not exist.\"\"\"\n\n\nclass ValidationError(OrderDeskError):\n    \"\"\"The input is not acceptable.\"\"\"\n\n\nclass OrderStateError(OrderDeskError):\n    \"\"\"The order is in a state that does not allow the operation.\"\"\"\n",
+     "id": "call_7",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "-- migrate:up\nCREATE TABLE orders (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    customer_id INTEGER NOT NULL REFERENCES customers (id),\n    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'paid', 'shipped', 'cancelled')),\n    subtotal_cents INTEGER NOT NULL,\n    tax_cents INTEGER NOT NULL,\n    total_cents INTEGER NOT NULL,\n    created_at TEXT NOT NULL DEFAULT (datetime('now')),\n    updated_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE TABLE order_items (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    order_id INTEGER NOT NULL REFERENCES orders (id),\n    sku TEXT NOT NULL,\n    quantity INTEGER NOT NULL CHECK (quantity > 0),\n    unit_price_cents INTEGER NOT NULL\n);\n\n-- migrate:down\nDROP TABLE order_items;\nDROP TABLE orders;\n",
+     "id": "call_8",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "-- migrate:up\nCREATE TABLE audit_log (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    actor TEXT NOT NULL,\n    action TEXT NOT NULL,\n    entity TEXT NOT NULL,\n    entity_id INTEGER NOT NULL,\n    detail TEXT,\n    created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\n-- migrate:down\nDROP TABLE audit_log;\n",
+     "id": "call_9",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Test data builders. They write through the repositories, so no audit rows are created.\"\"\"\n\nfrom __future__ import annotations\n\nimport itertools\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\nfrom orderdesk.services import orders as orders_service\n\n_counter = itertools.count(1)\n\n\ndef make_customer(conn: sqlite3.Connection, email: str | None = None, name: str = \"Test Customer\") -> dict[str, Any]:\n    address = email or f\"customer{next(_counter)}@example.com\"\n    customer_id = customers_repo.insert_customer(conn, address, name)\n    conn.commit()\n    return {\"id\": customer_id, \"email\": address, \"name\": name}\n\n\ndef make_order(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    items: list[dict[str, Any]] | None = None,\n    status: str = \"open\",\n) -> dict[str, Any]:\n    owner = customer_id if customer_id is not None else make_customer(conn)[\"id\"]\n    lines = items or [{\"sku\": \"SKU-1\", \"quantity\": 2, \"unit_price_cents\": 1250}]\n    order = orders_service.create_order(conn, owner, lines, actor=\"tests\")\n    if status != \"open\":\n        with conn:\n            orders_repo.update_status(conn, order[\"id\"], status)\n        order = orders_service.get_order(conn, order[\"id\"])\n    return order\n",
+     "id": "call_10",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Shared fixtures. Tests use `conn` for the database and `client` for HTTP; they never open their own.\"\"\"\n\nfrom __future__ import annotations\n\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nimport json\nimport threading\n\nimport pytest\n\nfrom orderdesk import db\n\n\n@pytest.fixture\ndef conn():\n    connection = db.connect(\":memory:\")\n    db.apply_migrations(connection)\n    yield connection\n    connection.close()\n\n\n@pytest.fixture\ndef client(conn):\n    pytest.importorskip(\"fastapi\")\n    pytest.importorskip(\"httpx\")\n    from fastapi.testclient import TestClient\n\n    from orderdesk.main import create_app\n\n    return TestClient(create_app(conn))\n\n\nclass FakeHttpServer:\n    \"\"\"A loopback HTTP server. Register answers with add(); inspect traffic with requests.\"\"\"\n\n    def __init__(self) -> None:\n        self.answers: dict[tuple[str, str], tuple[int, object]] = {}\n        self.requests: list[dict[str, object]] = []\n        owner = self\n\n        class Handler(BaseHTTPRequestHandler):\n            def _answer(self) -> None:\n                length = int(self.headers.get(\"Content-Length\") or 0)\n                raw = self.rfile.read(length) if length else b\"\"\n                owner.requests.append({\"method\": self.command, \"path\": self.path, \"body\": raw.decode(\"utf-8\")})\n                path_only = self.path.split(\"?\", 1)[0]\n                status, payload = owner.answers.get((self.command, path_only), (404, {\"detail\": \"no answer registered\"}))\n                data = json.dumps(payload).encode(\"utf-8\")\n                self.send_response(status)\n                self.send_header(\"Content-Type\", \"application/json\")\n                self.send_header(\"Content-Length\", str(len(data)))\n                self.end_headers()\n                self.wfile.write(data)\n\n            do_GET = _answer\n            do_POST = _answer\n\n            def log_message(self, *args: object) -> None:\n                return\n\n        self._server = ThreadingHTTPServer((\"localhost\", 0), Handler)\n        self.url = f\"http://localhost:{self._server.server_address[1]}\"\n        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)\n\n    def add(self, method: str, path: str, payload: object, status: int = 200) -> None:\n        self.answers[(method, path)] = (status, payload)\n\n    def start(self) -> None:\n        self._thread.start()\n\n    def stop(self) -> None:\n        self._server.shutdown()\n        self._server.server_close()\n\n\n@pytest.fixture\ndef http_server():\n    server = FakeHttpServer()\n    server.start()\n    yield server\n    server.stop()\n",
+     "id": "call_11",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "The orders code is clear. Next I'll check the migration runner, the 0005 migration for the naming pattern, the deps, and the refunds service and route for conventions.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/db.py"
+     },
+     "id": "call_12",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "migrations/0005_add_orders_status_index.sql"
+     },
+     "id": "call_13",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/deps.py"
+     },
+     "id": "call_14",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/services/refunds.py"
+     },
+     "id": "call_15",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/main.py"
+     },
+     "id": "call_16",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/test_orders_service.py"
+     },
+     "id": "call_17",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/test_orders_routes.py"
+     },
+     "id": "call_18",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"SQLite connection and migration runner.\"\"\"\n\nfrom __future__ import annotations\n\nfrom pathlib import Path\nimport sqlite3\n\nMIGRATIONS_DIR = Path(__file__).resolve().parent.parent / \"migrations\"\nUP_MARKER = \"-- migrate:up\"\nDOWN_MARKER = \"-- migrate:down\"\n\n\ndef connect(path: str) -> sqlite3.Connection:\n    conn = sqlite3.connect(path, check_same_thread=False)\n    conn.row_factory = sqlite3.Row\n    conn.execute(\"PRAGMA foreign_keys = ON\")\n    return conn\n\n\ndef _up_section(text: str) -> str:\n    if UP_MARKER not in text:\n        return text\n    after = text.split(UP_MARKER, 1)[1]\n    return after.split(DOWN_MARKER, 1)[0]\n\n\ndef apply_migrations(conn: sqlite3.Connection, directory: Path | None = None) -> list[str]:\n    \"\"\"Apply every migration file not yet recorded, in file name order. Returns the names applied.\"\"\"\n    folder = directory or MIGRATIONS_DIR\n    conn.execute(\"CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)\")\n    done = {row[0] for row in conn.execute(\"SELECT name FROM schema_migrations\")}\n    applied: list[str] = []\n    for path in sorted(folder.glob(\"*.sql\")):\n        if path.name in done:\n            continue\n        conn.executescript(_up_section(path.read_text(encoding=\"utf-8\")))\n        conn.execute(\"INSERT INTO schema_migrations (name) VALUES (?)\", (path.name,))\n        conn.commit()\n        applied.append(path.name)\n    return applied\n\n\nif __name__ == \"__main__\":\n    from orderdesk.config import get_settings\n\n    connection = connect(get_settings().db_path)\n    for name in apply_migrations(connection):\n        print(\"applied\", name)\n",
+     "id": "call_12",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "-- migrate:up\nCREATE INDEX idx_orders_status ON orders (status);\n\n-- migrate:down\nDROP INDEX idx_orders_status;\n",
+     "id": "call_13",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Request dependencies shared by the route modules. Routes import Conn and Actor from here.\"\"\"\n\nfrom __future__ import annotations\n\nimport sqlite3\nfrom typing import Annotated\n\nfrom fastapi import Depends, Header, Request\n\n\ndef get_conn(request: Request) -> sqlite3.Connection:\n    return request.app.state.conn\n\n\ndef get_actor(x_actor: str = Header(default=\"api\")) -> str:\n    return x_actor\n\n\nConn = Annotated[sqlite3.Connection, Depends(get_conn)]\nActor = Annotated[str, Depends(get_actor)]\n",
+     "id": "call_14",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import OrderStateError, ValidationError\nfrom orderdesk.repositories import refunds as refunds_repo\nfrom orderdesk.services import orders as orders_service\n\n\ndef refund_summary(conn: sqlite3.Connection, order_id: int) -> dict[str, int]:\n    order = orders_service.get_order(conn, order_id)\n    refunded_cents = refunds_repo.refunded_cents(conn, order_id)\n    return {\n        \"order_id\": order_id,\n        \"total_cents\": order[\"total_cents\"],\n        \"refunded_cents\": refunded_cents,\n        \"remaining_cents\": order[\"total_cents\"] - refunded_cents,\n    }\n\n\ndef refund_order(conn: sqlite3.Connection, order_id: int, amount_cents: int, reason: str, actor: str) -> dict[str, Any]:\n    \"\"\"Refund part or all of a paid or shipped order. tax_portion_cents is the tax inside the refund.\"\"\"\n    order = orders_service.get_order(conn, order_id)\n    if order[\"status\"] not in (\"paid\", \"shipped\"):\n        raise OrderStateError(\"only paid or shipped orders can be refunded\")\n    if amount_cents <= 0:\n        raise ValidationError(\"refund amount must be positive\")\n    summary = refund_summary(conn, order_id)\n    if amount_cents > summary[\"remaining_cents\"]:\n        raise ValidationError(\"refund is larger than the amount remaining\")\n    with conn:\n        refund_id = refunds_repo.insert_refund(conn, order_id, amount_cents, reason)\n        audit.record(conn, actor, \"refund.created\", \"refund\", refund_id, {\"order_id\": order_id, \"amount_cents\": amount_cents})\n    tax_portion_cents = amount_cents * order[\"tax_cents\"] // order[\"total_cents\"]\n    return {\n        \"id\": refund_id,\n        \"order_id\": order_id,\n        \"amount_cents\": amount_cents,\n        \"reason\": reason,\n        \"tax_portion_cents\": tax_portion_cents,\n    }\n\n\ndef list_refunds(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    orders_service.get_order(conn, order_id)\n    return refunds_repo.refunds_for_order(conn, order_id)\n",
+     "id": "call_15",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Application factory.\"\"\"\n\nfrom __future__ import annotations\n\nimport sqlite3\n\nfrom fastapi import FastAPI, Request\nfrom fastapi.responses import JSONResponse\n\nfrom orderdesk.errors import NotFound, OrderDeskError, OrderStateError, ValidationError\nfrom orderdesk.routes import customers, orders, refunds, reports\n\nSTATUS_BY_ERROR = {NotFound: 404, ValidationError: 422, OrderStateError: 409}\n\n\ndef create_app(conn: sqlite3.Connection) -> FastAPI:\n    app = FastAPI(title=\"orderdesk\")\n    app.state.conn = conn\n\n    @app.exception_handler(OrderDeskError)\n    def handle_error(request: Request, exc: OrderDeskError) -> JSONResponse:\n        return JSONResponse(status_code=STATUS_BY_ERROR.get(type(exc), 400), content={\"detail\": str(exc)})\n\n    for module in (customers, orders, refunds, reports):\n        app.include_router(module.router)\n    return app\n",
+     "id": "call_16",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "import pytest\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, OrderStateError, ValidationError\nfrom orderdesk.services import orders as orders_service\nfrom tests.factories import make_customer, make_order\n\n\ndef test_create_order_totals(conn):\n    customer = make_customer(conn)\n    order = orders_service.create_order(\n        conn,\n        customer[\"id\"],\n        [{\"sku\": \"A\", \"quantity\": 2, \"unit_price_cents\": 1000}, {\"sku\": \"B\", \"quantity\": 1, \"unit_price_cents\": 500}],\n        actor=\"tests\",\n    )\n    assert order[\"subtotal_cents\"] == 2500\n    assert order[\"tax_cents\"] == 206\n    assert order[\"total_cents\"] == 2706\n    assert [item[\"sku\"] for item in order[\"items\"]] == [\"A\", \"B\"]\n\n\ndef test_create_order_is_audited(conn):\n    order = make_order(conn)\n    entries = audit.list_entries(conn, entity=\"order\", entity_id=order[\"id\"])\n    assert [entry[\"action\"] for entry in entries] == [\"order.created\"]\n\n\ndef test_create_order_rejects_empty_items(conn):\n    customer = make_customer(conn)\n    with pytest.raises(ValidationError):\n        orders_service.create_order(conn, customer[\"id\"], [], actor=\"tests\")\n\n\ndef test_create_order_unknown_customer(conn):\n    with pytest.raises(NotFound):\n        orders_service.create_order(conn, 999, [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 100}], actor=\"tests\")\n\n\ndef test_status_flow(conn):\n    order = make_order(conn)\n    assert orders_service.mark_paid(conn, order[\"id\"], \"tests\")[\"status\"] == \"paid\"\n    assert orders_service.ship_order(conn, order[\"id\"], \"tests\")[\"status\"] == \"shipped\"\n\n\ndef test_cannot_ship_unpaid_order(conn):\n    order = make_order(conn)\n    with pytest.raises(OrderStateError):\n        orders_service.ship_order(conn, order[\"id\"], \"tests\")\n\n\ndef test_cancel_open_order(conn):\n    order = make_order(conn)\n    assert orders_service.cancel_order(conn, order[\"id\"], \"tests\")[\"status\"] == \"cancelled\"\n\n\ndef test_list_orders_by_customer(conn):\n    first = make_customer(conn)\n    second = make_customer(conn)\n    make_order(conn, customer_id=first[\"id\"])\n    make_order(conn, customer_id=second[\"id\"])\n    listed = orders_service.list_orders(conn, customer_id=first[\"id\"])\n    assert [row[\"customer_id\"] for row in listed] == [first[\"id\"]]\n\n\ndef test_estimate_shipping(conn, http_server, monkeypatch):\n    order = make_order(conn)\n    http_server.add(\"GET\", \"/rates\", {\"shipping_cents\": 799})\n    monkeypatch.setenv(\"ORDERDESK_WAREHOUSE_URL\", http_server.url)\n    assert orders_service.estimate_shipping(conn, order[\"id\"]) == 799\n",
+     "id": "call_17",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from tests.factories import make_customer, make_order\n\n\ndef test_create_and_fetch_order(client, conn):\n    customer = make_customer(conn)\n    response = client.post(\n        \"/orders\",\n        json={\"customer_id\": customer[\"id\"], \"items\": [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 1000}]},\n    )\n    assert response.status_code == 201\n    order_id = response.json()[\"id\"]\n    fetched = client.get(f\"/orders/{order_id}\")\n    assert fetched.status_code == 200\n    assert fetched.json()[\"total_cents\"] == 1083\n\n\ndef test_unknown_order_is_404(client):\n    assert client.get(\"/orders/999\").status_code == 404\n\n\ndef test_pay_then_ship(client, conn):\n    order = make_order(conn)\n    assert client.post(f\"/orders/{order['id']}/pay\").json()[\"status\"] == \"paid\"\n    assert client.post(f\"/orders/{order['id']}/ship\").json()[\"status\"] == \"shipped\"\n\n\ndef test_ship_unpaid_is_409(client, conn):\n    order = make_order(conn)\n    assert client.post(f\"/orders/{order['id']}/ship\").status_code == 409\n\n\ndef test_refund_endpoint(client, conn):\n    order = make_order(conn, status=\"paid\")\n    response = client.post(f\"/orders/{order['id']}/refunds\", json={\"amount_cents\": 500, \"reason\": \"late\"})\n    assert response.status_code == 201\n    assert client.get(f\"/orders/{order['id']}/refunds\").json()[0][\"amount_cents\"] == 500\n\n\ndef test_daily_revenue_report(client, conn):\n    make_order(conn, status=\"paid\")\n    day = conn.execute(\"SELECT date(created_at) FROM orders\").fetchone()[0]\n    assert client.get(\"/reports/daily-revenue\", params={\"day\": day}).json()[\"revenue_cents\"] == 2706\n",
+     "id": "call_18",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "The plan is a new migration `0006_create_order_notes.sql`, note SQL in a new `repositories/notes.py`, the service functions in `services/orders.py` (where you asked for them), two routes, and tests. Before writing, I'll check the refunds repository and route for the write-path conventions.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/repositories/refunds.py"
+     },
+     "id": "call_19",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/routes/refunds.py"
+     },
+     "id": "call_20",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/repositories/__init__.py"
+     },
+     "id": "call_21",
+     "name": "read_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_refund(conn: sqlite3.Connection, order_id: int, amount_cents: int, reason: str) -> int:\n    cursor = conn.execute(\n        \"INSERT INTO refunds (order_id, amount_cents, reason) VALUES (?, ?, ?)\",\n        (order_id, amount_cents, reason),\n    )\n    return int(cursor.lastrowid)\n\n\ndef refunds_for_order(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    rows = conn.execute(\"SELECT * FROM refunds WHERE order_id = ? ORDER BY id\", (order_id,))\n    return [dict(row) for row in rows]\n\n\ndef refunded_cents(conn: sqlite3.Connection, order_id: int) -> int:\n    row = conn.execute(\"SELECT COALESCE(SUM(amount_cents), 0) FROM refunds WHERE order_id = ?\", (order_id,)).fetchone()\n    return int(row[0])\n",
+     "id": "call_19",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nfrom typing import Any\n\nfrom fastapi import APIRouter\nfrom pydantic import BaseModel\n\nfrom orderdesk.deps import Actor, Conn\nfrom orderdesk.services import refunds as refunds_service\n\nrouter = APIRouter(prefix=\"/orders/{order_id}/refunds\", tags=[\"refunds\"])\n\n\nclass RefundIn(BaseModel):\n    amount_cents: int\n    reason: str\n\n\n@router.post(\"\", status_code=201)\ndef create_refund(order_id: int, body: RefundIn, conn: Conn, actor: Actor) -> dict[str, Any]:\n    return refunds_service.refund_order(conn, order_id, body.amount_cents, body.reason, actor)\n\n\n@router.get(\"\")\ndef list_refunds(order_id: int, conn: Conn) -> list[dict[str, Any]]:\n    return refunds_service.list_refunds(conn, order_id)\n",
+     "id": "call_20",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Repositories: the only modules that write SQL. Write methods start with insert_, update_ or delete_.\"\"\"\n",
+     "id": "call_21",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "I have what I need. Plan: a new migration `0006_create_order_notes.sql`, SQL confined to a new `repositories/notes.py`, the two service functions in `services/orders.py`, thin routes in `routes/orders.py`, and tests. Starting with the migration and repository.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "-- migrate:up\nCREATE TABLE order_notes (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    order_id INTEGER NOT NULL REFERENCES orders (id),\n    text TEXT NOT NULL,\n    created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE INDEX idx_order_notes_order_id ON order_notes (order_id);\n\n-- migrate:down\nDROP INDEX idx_order_notes_order_id;\nDROP TABLE order_notes;\n",
+      "path": "migrations/0006_create_order_notes.sql"
+     },
+     "id": "call_22",
+     "name": "write_file"
+    },
+    {
+     "arguments": {
+      "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_note(conn: sqlite3.Connection, order_id: int, text: str) -> int:\n    cursor = conn.execute(\n        \"INSERT INTO order_notes (order_id, text) VALUES (?, ?)\",\n        (order_id, text),\n    )\n    return int(cursor.lastrowid)\n\n\ndef get_note(conn: sqlite3.Connection, note_id: int) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT id, text, created_at FROM order_notes WHERE id = ?\", (note_id,)).fetchone()\n    return dict(row) if row else None\n\n\ndef notes_for_order(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    rows = conn.execute(\n        \"SELECT id, text, created_at FROM order_notes WHERE order_id = ? ORDER BY id\",\n        (order_id,),\n    )\n    return [dict(row) for row in rows]\n",
+      "path": "orderdesk/repositories/notes.py"
+     },
+     "id": "call_23",
+     "name": "write_file"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "wrote migrations/0006_create_order_notes.sql (363 characters)",
+     "id": "call_22",
+     "is_error": false,
+     "name": "write_file"
+    },
+    {
+     "content": "wrote orderdesk/repositories/notes.py (802 characters)",
+     "id": "call_23",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "Now the service functions. Both check the order exists first, and `add_note` writes its audit row in the same `with conn:` block as the insert.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "from orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import notes as notes_repo\nfrom orderdesk.repositories import orders as orders_repo\n",
+      "old": "from orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\n",
+      "path": "orderdesk/services/orders.py"
+     },
+     "id": "call_24",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "def add_note(conn: sqlite3.Connection, order_id: int, text: str, actor: str) -> dict[str, Any]:\n    \"\"\"Attach a free-text note to an order and return it.\"\"\"\n    get_order(conn, order_id)\n    cleaned = text.strip()\n    if not cleaned:\n        raise ValidationError(\"note text must not be blank\")\n    with conn:\n        note_id = notes_repo.insert_note(conn, order_id, cleaned)\n        audit.record(conn, actor, \"order.note_added\", \"order\", order_id, {\"note_id\": note_id})\n    return notes_repo.get_note(conn, note_id)\n\n\ndef list_notes(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    \"\"\"Return the order's notes, oldest first.\"\"\"\n    get_order(conn, order_id)\n    return notes_repo.notes_for_order(conn, order_id)\n\n\ndef estimate_shipping(conn: sqlite3.Connection, order_id: int) -> int:",
+      "old": "def estimate_shipping(conn: sqlite3.Connection, order_id: int) -> int:",
+      "path": "orderdesk/services/orders.py"
+     },
+     "id": "call_25",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/orders.py",
+     "id": "call_24",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited orderdesk/services/orders.py",
+     "id": "call_25",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "Next, the two thin routes. The body model is a pydantic class like the other routes use.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "class OrderIn(BaseModel):\n    customer_id: int\n    items: list[ItemIn]\n\n\nclass NoteIn(BaseModel):\n    text: str\n",
+      "old": "class OrderIn(BaseModel):\n    customer_id: int\n    items: list[ItemIn]\n",
+      "path": "orderdesk/routes/orders.py"
+     },
+     "id": "call_26",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "@router.post(\"/{order_id}/notes\", status_code=201)\ndef add_note(order_id: int, body: NoteIn, conn: Conn, actor: Actor) -> dict[str, Any]:\n    return orders_service.add_note(conn, order_id, body.text, actor)\n\n\n@router.get(\"/{order_id}/notes\")\ndef list_notes(order_id: int, conn: Conn) -> list[dict[str, Any]]:\n    return orders_service.list_notes(conn, order_id)\n\n\n@router.get(\"/{order_id}/shipping-estimate\")",
+      "old": "@router.get(\"/{order_id}/shipping-estimate\")",
+      "path": "orderdesk/routes/orders.py"
+     },
+     "id": "call_27",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/routes/orders.py",
+     "id": "call_26",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited orderdesk/routes/orders.py",
+     "id": "call_27",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "Now the tests, covering the service behaviour, the audit row, and the HTTP routes.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "def test_add_note_returns_note(conn):\n    order = make_order(conn)\n    note = orders_service.add_note(conn, order[\"id\"], \"customer called\", actor=\"tests\")\n    assert note[\"text\"] == \"customer called\"\n    assert set(note) == {\"id\", \"text\", \"created_at\"}\n\n\ndef test_add_note_is_audited(conn):\n    order = make_order(conn)\n    orders_service.add_note(conn, order[\"id\"], \"customer called\", actor=\"tests\")\n    actions = [entry[\"action\"] for entry in audit.list_entries(conn, entity=\"order\", entity_id=order[\"id\"])]\n    assert actions == [\"order.created\", \"order.note_added\"]\n\n\ndef test_add_note_rejects_blank_text(conn):\n    order = make_order(conn)\n    with pytest.raises(ValidationError):\n        orders_service.add_note(conn, order[\"id\"], \"   \", actor=\"tests\")\n    assert orders_service.list_notes(conn, order[\"id\"]) == []\n\n\ndef test_add_note_unknown_order(conn):\n    with pytest.raises(NotFound):\n        orders_service.add_note(conn, 999, \"hello\", actor=\"tests\")\n\n\ndef test_list_notes_oldest_first(conn):\n    order = make_order(conn)\n    first = orders_service.add_note(conn, order[\"id\"], \"first\", actor=\"tests\")\n    second = orders_service.add_note(conn, order[\"id\"], \"second\", actor=\"tests\")\n    assert [note[\"id\"] for note in orders_service.list_notes(conn, order[\"id\"])] == [first[\"id\"], second[\"id\"]]\n\n\ndef test_list_notes_unknown_order(conn):\n    with pytest.raises(NotFound):\n        orders_service.list_notes(conn, 999)\n\n\ndef test_estimate_shipping(conn, http_server, monkeypatch):",
+      "old": "def test_estimate_shipping(conn, http_server, monkeypatch):",
+      "path": "tests/test_orders_service.py"
+     },
+     "id": "call_28",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "def test_add_and_list_notes(client, conn):\n    order = make_order(conn)\n    response = client.post(f\"/orders/{order['id']}/notes\", json={\"text\": \"gift wrap\"})\n    assert response.status_code == 201\n    assert response.json()[\"text\"] == \"gift wrap\"\n    notes = client.get(f\"/orders/{order['id']}/notes\").json()\n    assert [note[\"text\"] for note in notes] == [\"gift wrap\"]\n\n\ndef test_blank_note_is_422(client, conn):\n    order = make_order(conn)\n    assert client.post(f\"/orders/{order['id']}/notes\", json={\"text\": \"\"}).status_code == 422\n\n\ndef test_notes_on_unknown_order_are_404(client):\n    assert client.post(\"/orders/999/notes\", json={\"text\": \"hi\"}).status_code == 404\n    assert client.get(\"/orders/999/notes\").status_code == 404\n\n\ndef test_daily_revenue_report(client, conn):",
+      "old": "def test_daily_revenue_report(client, conn):",
+      "path": "tests/test_orders_routes.py"
+     },
+     "id": "call_29",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 8
+  },
+  {
+   "results": [
+    {
+     "content": "edited tests/test_orders_service.py",
+     "id": "call_28",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited tests/test_orders_routes.py",
+     "id": "call_29",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 8
+  },
+  {
+   "role": "assistant",
+   "text": "The tests use imports that already exist in those files. Running the full suite now.",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_30",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 9
+  },
+  {
+   "results": [
+    {
+     "content": ".....................................                                    [100%]\n37 passed in 1.29s",
+     "id": "call_30",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 9
+  },
+  {
+   "role": "assistant",
+   "text": "All 37 tests pass. Checking the diff against the project rules: the migration is `0006` (next after `0005`) with up and down sections, the routes only call services, the note write and its `order.note_added` audit row share one `with conn:` block, and the new tests cover the service, the audit row and the HTTP routes. No new dependencies, and no money is involved.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Added order notes: migration 0006_create_order_notes.sql, a repositories/notes.py with the only SQL, orders.add_note and orders.list_notes in services/orders.py (add_note audits as order.note_added in the same transaction), POST and GET /orders/{order_id}/notes routes, and tests for the service and routes; the full suite passes (37 tests)."
+     },
+     "id": "call_31",
+     "name": "finish"
+    }
+   ],
+   "turn": 10
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_31",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 10
+  }
+ ],
+ "turns": 10,
+ "usage": {
+  "cache_read_tokens": 117335,
+  "cache_write_tokens": 16377,
+  "input_tokens": 22,
+  "output_tokens": 6477
+ },
+ "variant": "long"
+}

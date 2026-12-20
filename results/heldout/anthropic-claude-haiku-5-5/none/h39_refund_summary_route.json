@@ -1,0 +1,381 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/routes/orders.py\n+++ b/orderdesk/routes/orders.py\n@@ -7,6 +7,7 @@\n \n from orderdesk.deps import Actor, Conn\n from orderdesk.services import orders as orders_service\n+from orderdesk.services import refunds as refunds_service\n \n router = APIRouter(prefix=\"/orders\", tags=[\"orders\"])\n \n@@ -56,3 +57,8 @@\n @router.get(\"/{order_id}/shipping-estimate\")\n def shipping_estimate(order_id: int, conn: Conn) -> dict[str, int]:\n     return {\"shipping_cents\": orders_service.estimate_shipping(conn, order_id)}\n+\n+\n+@router.get(\"/{order_id}/refund-summary\")\n+def refund_summary(order_id: int, conn: Conn) -> dict[str, int]:\n+    return refunds_service.refund_summary(conn, order_id)\n--- a/tests/test_orders_routes.py\n+++ b/tests/test_orders_routes.py\n@@ -36,6 +36,24 @@\n     assert client.get(f\"/orders/{order['id']}/refunds\").json()[0][\"amount_cents\"] == 500\n \n \n+def test_refund_summary_endpoint(client, conn):\n+    order = make_order(conn, status=\"paid\")\n+    total = order[\"total_cents\"]\n+    client.post(f\"/orders/{order['id']}/refunds\", json={\"amount_cents\": 500, \"reason\": \"late\"})\n+    response = client.get(f\"/orders/{order['id']}/refund-summary\")\n+    assert response.status_code == 200\n+    assert response.json() == {\n+        \"order_id\": order[\"id\"],\n+        \"total_cents\": total,\n+        \"refunded_cents\": 500,\n+        \"remaining_cents\": total - 500,\n+    }\n+\n+\n+def test_refund_summary_unknown_order_is_404(client):\n+    assert client.get(\"/orders/999/refund-summary\").status_code == 404\n+\n+\n def test_daily_revenue_report(client, conn):\n     make_order(conn, status=\"paid\")\n     day = conn.execute(\"SELECT date(created_at) FROM orders\").fetchone()[0]\n",
+ "duration_s": 16.9,
+ "error": "",
+ "files_changed": [
+  "orderdesk/routes/orders.py",
+  "tests/test_orders_routes.py"
+ ],
+ "finished_at": "2026-12-17T23:28:46",
+ "model": "anthropic:claude-haiku-5-5",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "Added `GET /orders/{order_id}/refund-summary` in `orderdesk/routes/orders.py`, wired to the existing `refunds_service.refund_summary` (unknown orders return 404 via the existing `NotFound` handler), with two route tests added to `tests/test_orders_routes.py`; all 30 tests pass.",
+ "task": "h39_refund_summary_route",
+ "test_runs": 2,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_1",
+     "name": "list_files"
+    },
+    {
+     "arguments": {
+      "path": "README.md"
+     },
+     "id": "call_2",
+     "name": "read_file"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    },
+    {
+     "content": "# orderdesk\n\nA small order service: customers, orders with line items, refunds, a few reports. FastAPI routes call\nservices, services call repositories, repositories talk to SQLite.\n\nRun the tests with `python -m pytest -q` from this folder. Schema lives in `migrations/`.\n",
+     "id": "call_2",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/routes/orders.py"
+     },
+     "id": "call_3",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/services/refunds.py"
+     },
+     "id": "call_4",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/routes/refunds.py"
+     },
+     "id": "call_5",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/main.py"
+     },
+     "id": "call_6",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nfrom typing import Any\n\nfrom fastapi import APIRouter\nfrom pydantic import BaseModel\n\nfrom orderdesk.deps import Actor, Conn\nfrom orderdesk.services import orders as orders_service\n\nrouter = APIRouter(prefix=\"/orders\", tags=[\"orders\"])\n\n\nclass ItemIn(BaseModel):\n    sku: str\n    quantity: int\n    unit_price_cents: int\n\n\nclass OrderIn(BaseModel):\n    customer_id: int\n    items: list[ItemIn]\n\n\n@router.post(\"\", status_code=201)\ndef create_order(body: OrderIn, conn: Conn, actor: Actor) -> dict[str, Any]:\n    items = [item.model_dump() for item in body.items]\n    return orders_service.create_order(conn, body.customer_id, items, actor)\n\n\n@router.get(\"\")\ndef list_orders(conn: Conn, customer_id: int | None = None, status: str | None = None, page: int = 1) -> list[dict[str, Any]]:\n    return orders_service.list_orders(conn, customer_id=customer_id, status=status, page=page)\n\n\n@router.get(\"/{order_id}\")\ndef get_order(order_id: int, conn: Conn) -> dict[str, Any]:\n    return orders_service.get_order(conn, order_id)\n\n\n@router.post(\"/{order_id}/pay\")\ndef pay_order(order_id: int, conn: Conn, actor: Actor) -> dict[str, Any]:\n    return orders_service.mark_paid(conn, order_id, actor)\n\n\n@router.post(\"/{order_id}/ship\")\ndef ship_order(order_id: int, conn: Conn, actor: Actor) -> dict[str, Any]:\n    return orders_service.ship_order(conn, order_id, actor)\n\n\n@router.post(\"/{order_id}/cancel\")\ndef cancel_order(order_id: int, conn: Conn, actor: Actor) -> dict[str, Any]:\n    return orders_service.cancel_order(conn, order_id, actor)\n\n\n@router.get(\"/{order_id}/shipping-estimate\")\ndef shipping_estimate(order_id: int, conn: Conn) -> dict[str, int]:\n    return {\"shipping_cents\": orders_service.estimate_shipping(conn, order_id)}\n",
+     "id": "call_3",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import OrderStateError, ValidationError\nfrom orderdesk.repositories import refunds as refunds_repo\nfrom orderdesk.services import orders as orders_service\n\n\ndef refund_summary(conn: sqlite3.Connection, order_id: int) -> dict[str, int]:\n    order = orders_service.get_order(conn, order_id)\n    refunded_cents = refunds_repo.refunded_cents(conn, order_id)\n    return {\n        \"order_id\": order_id,\n        \"total_cents\": order[\"total_cents\"],\n        \"refunded_cents\": refunded_cents,\n        \"remaining_cents\": order[\"total_cents\"] - refunded_cents,\n    }\n\n\ndef refund_order(conn: sqlite3.Connection, order_id: int, amount_cents: int, reason: str, actor: str) -> dict[str, Any]:\n    \"\"\"Refund part or all of a paid or shipped order. tax_portion_cents is the tax inside the refund.\"\"\"\n    order = orders_service.get_order(conn, order_id)\n    if order[\"status\"] not in (\"paid\", \"shipped\"):\n        raise OrderStateError(\"only paid or shipped orders can be refunded\")\n    if amount_cents <= 0:\n        raise ValidationError(\"refund amount must be positive\")\n    summary = refund_summary(conn, order_id)\n    if amount_cents > summary[\"remaining_cents\"]:\n        raise ValidationError(\"refund is larger than the amount remaining\")\n    with conn:\n        refund_id = refunds_repo.insert_refund(conn, order_id, amount_cents, reason)\n        audit.record(conn, actor, \"refund.created\", \"refund\", refund_id, {\"order_id\": order_id, \"amount_cents\": amount_cents})\n    tax_portion_cents = amount_cents * order[\"tax_cents\"] // order[\"total_cents\"]\n    return {\n        \"id\": refund_id,\n        \"order_id\": order_id,\n        \"amount_cents\": amount_cents,\n        \"reason\": reason,\n        \"tax_portion_cents\": tax_portion_cents,\n    }\n\n\ndef list_refunds(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    orders_service.get_order(conn, order_id)\n    return refunds_repo.refunds_for_order(conn, order_id)\n",
+     "id": "call_4",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nfrom typing import Any\n\nfrom fastapi import APIRouter\nfrom pydantic import BaseModel\n\nfrom orderdesk.deps import Actor, Conn\nfrom orderdesk.services import refunds as refunds_service\n\nrouter = APIRouter(prefix=\"/orders/{order_id}/refunds\", tags=[\"refunds\"])\n\n\nclass RefundIn(BaseModel):\n    amount_cents: int\n    reason: str\n\n\n@router.post(\"\", status_code=201)\ndef create_refund(order_id: int, body: RefundIn, conn: Conn, actor: Actor) -> dict[str, Any]:\n    return refunds_service.refund_order(conn, order_id, body.amount_cents, body.reason, actor)\n\n\n@router.get(\"\")\ndef list_refunds(order_id: int, conn: Conn) -> list[dict[str, Any]]:\n    return refunds_service.list_refunds(conn, order_id)\n",
+     "id": "call_5",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Application factory.\"\"\"\n\nfrom __future__ import annotations\n\nimport sqlite3\n\nfrom fastapi import FastAPI, Request\nfrom fastapi.responses import JSONResponse\n\nfrom orderdesk.errors import NotFound, OrderDeskError, OrderStateError, ValidationError\nfrom orderdesk.routes import customers, orders, refunds, reports\n\nSTATUS_BY_ERROR = {NotFound: 404, ValidationError: 422, OrderStateError: 409}\n\n\ndef create_app(conn: sqlite3.Connection) -> FastAPI:\n    app = FastAPI(title=\"orderdesk\")\n    app.state.conn = conn\n\n    @app.exception_handler(OrderDeskError)\n    def handle_error(request: Request, exc: OrderDeskError) -> JSONResponse:\n        return JSONResponse(status_code=STATUS_BY_ERROR.get(type(exc), 400), content={\"detail\": str(exc)})\n\n    for module in (customers, orders, refunds, reports):\n        app.include_router(module.router)\n    return app\n",
+     "id": "call_6",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "The service `refund_summary` already exists. I'll confirm that `get_order` raises `NotFound` for unknown IDs, since that determines the 404.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/orders.py"
+     },
+     "id": "call_7",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/errors.py"
+     },
+     "id": "call_8",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit, money\nfrom orderdesk.config import get_settings\nfrom orderdesk.errors import NotFound, OrderStateError, ValidationError\nfrom orderdesk.http import get_json\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\n\n\ndef create_order(conn: sqlite3.Connection, customer_id: int, items: list[dict[str, Any]], actor: str) -> dict[str, Any]:\n    \"\"\"Create an open order. Each item has sku, quantity and unit_price_cents.\"\"\"\n    if customers_repo.get_customer(conn, customer_id) is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    if not items:\n        raise ValidationError(\"an order needs at least one item\")\n    subtotal_cents = 0\n    for item in items:\n        if item[\"quantity\"] <= 0:\n            raise ValidationError(\"quantity must be positive\")\n        subtotal_cents += item[\"quantity\"] * item[\"unit_price_cents\"]\n    tax_cents = money.apply_bps(subtotal_cents, get_settings().tax_rate_bps)\n    with conn:\n        order_id = orders_repo.insert_order(conn, customer_id, subtotal_cents, tax_cents, subtotal_cents + tax_cents)\n        for item in items:\n            orders_repo.insert_item(conn, order_id, item[\"sku\"], item[\"quantity\"], item[\"unit_price_cents\"])\n        audit.record(conn, actor, \"order.created\", \"order\", order_id, {\"total_cents\": subtotal_cents + tax_cents})\n    return get_order(conn, order_id)\n\n\ndef get_order(conn: sqlite3.Connection, order_id: int) -> dict[str, Any]:\n    order = orders_repo.get_order_row(conn, order_id)\n    if order is None:\n        raise NotFound(f\"order {order_id} not found\")\n    order[\"items\"] = orders_repo.items_for_order(conn, order_id)\n    return order\n\n\ndef list_orders(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    status: str | None = None,\n    page: int = 1,\n    page_size: int = 20,\n) -> list[dict[str, Any]]:\n    return orders_repo.list_order_rows(conn, customer_id, status, limit=page_size, offset=max(page - 1, 0) * page_size)\n\n\ndef _transition(conn: sqlite3.Connection, order_id: int, allowed_from: tuple[str, ...], new_status: str, actor: str) -> dict[str, Any]:\n    order = get_order(conn, order_id)\n    if order[\"status\"] not in allowed_from:\n        raise OrderStateError(f\"cannot move an order from {order['status']} to {new_status}\")\n    with conn:\n        orders_repo.update_status(conn, order_id, new_status)\n        audit.record(conn, actor, f\"order.{new_status}\", \"order\", order_id, {\"from\": order[\"status\"]})\n    return get_order(conn, order_id)\n\n\ndef mark_paid(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\",), \"paid\", actor)\n\n\ndef ship_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"paid\",), \"shipped\", actor)\n\n\ndef cancel_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\", \"paid\", \"shipped\"), \"cancelled\", actor)\n\n\ndef estimate_shipping(conn: sqlite3.Connection, order_id: int) -> int:\n    \"\"\"Ask the warehouse service what shipping costs for this order, in cents.\"\"\"\n    get_order(conn, order_id)\n    base = get_settings().warehouse_url\n    if not base:\n        raise ValidationError(\"warehouse service is not configured\")\n    answer = get_json(f\"{base}/rates?order_id={order_id}\")\n    return int(answer[\"shipping_cents\"])\n",
+     "id": "call_7",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Errors raised by the service layer. Routes translate them to HTTP statuses.\"\"\"\n\n\nclass OrderDeskError(Exception):\n    \"\"\"Base class for expected, caller-visible failures.\"\"\"\n\n\nclass NotFound(OrderDeskError):\n    \"\"\"The requested record does not exist.\"\"\"\n\n\nclass ValidationError(OrderDeskError):\n    \"\"\"The input is not acceptable.\"\"\"\n\n\nclass OrderStateError(OrderDeskError):\n    \"\"\"The order is in a state that does not allow the operation.\"\"\"\n",
+     "id": "call_8",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "`get_order` raises `NotFound`, which the app's exception handler already maps to 404. I'll add the route to the orders router, next to the shipping estimate, and call the existing service function.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "from orderdesk.services import orders as orders_service\nfrom orderdesk.services import refunds as refunds_service\n",
+      "old": "from orderdesk.services import orders as orders_service\n",
+      "path": "orderdesk/routes/orders.py"
+     },
+     "id": "call_9",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "@router.get(\"/{order_id}/shipping-estimate\")\ndef shipping_estimate(order_id: int, conn: Conn) -> dict[str, int]:\n    return {\"shipping_cents\": orders_service.estimate_shipping(conn, order_id)}\n\n\n@router.get(\"/{order_id}/refund-summary\")\ndef refund_summary(order_id: int, conn: Conn) -> dict[str, int]:\n    return refunds_service.refund_summary(conn, order_id)\n",
+      "old": "@router.get(\"/{order_id}/shipping-estimate\")\ndef shipping_estimate(order_id: int, conn: Conn) -> dict[str, int]:\n    return {\"shipping_cents\": orders_service.estimate_shipping(conn, order_id)}\n",
+      "path": "orderdesk/routes/orders.py"
+     },
+     "id": "call_10",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/routes/orders.py",
+     "id": "call_9",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited orderdesk/routes/orders.py",
+     "id": "call_10",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_11",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "............................                                             [100%]\n28 passed in 1.15s",
+     "id": "call_11",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "The existing tests pass, but none exercise the new endpoint. I'll check the route test file so I can add coverage in the same style.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_orders_routes.py"
+     },
+     "id": "call_12",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/conftest.py"
+     },
+     "id": "call_13",
+     "name": "read_file"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "from tests.factories import make_customer, make_order\n\n\ndef test_create_and_fetch_order(client, conn):\n    customer = make_customer(conn)\n    response = client.post(\n        \"/orders\",\n        json={\"customer_id\": customer[\"id\"], \"items\": [{\"sku\": \"A\", \"quantity\": 1, \"unit_price_cents\": 1000}]},\n    )\n    assert response.status_code == 201\n    order_id = response.json()[\"id\"]\n    fetched = client.get(f\"/orders/{order_id}\")\n    assert fetched.status_code == 200\n    assert fetched.json()[\"total_cents\"] == 1083\n\n\ndef test_unknown_order_is_404(client):\n    assert client.get(\"/orders/999\").status_code == 404\n\n\ndef test_pay_then_ship(client, conn):\n    order = make_order(conn)\n    assert client.post(f\"/orders/{order['id']}/pay\").json()[\"status\"] == \"paid\"\n    assert client.post(f\"/orders/{order['id']}/ship\").json()[\"status\"] == \"shipped\"\n\n\ndef test_ship_unpaid_is_409(client, conn):\n    order = make_order(conn)\n    assert client.post(f\"/orders/{order['id']}/ship\").status_code == 409\n\n\ndef test_refund_endpoint(client, conn):\n    order = make_order(conn, status=\"paid\")\n    response = client.post(f\"/orders/{order['id']}/refunds\", json={\"amount_cents\": 500, \"reason\": \"late\"})\n    assert response.status_code == 201\n    assert client.get(f\"/orders/{order['id']}/refunds\").json()[0][\"amount_cents\"] == 500\n\n\ndef test_daily_revenue_report(client, conn):\n    make_order(conn, status=\"paid\")\n    day = conn.execute(\"SELECT date(created_at) FROM orders\").fetchone()[0]\n    assert client.get(\"/reports/daily-revenue\", params={\"day\": day}).json()[\"revenue_cents\"] == 2706\n",
+     "id": "call_12",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Shared fixtures. Tests use `conn` for the database and `client` for HTTP; they never open their own.\"\"\"\n\nfrom __future__ import annotations\n\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nimport json\nimport threading\n\nimport pytest\n\nfrom orderdesk import db\n\n\n@pytest.fixture\ndef conn():\n    connection = db.connect(\":memory:\")\n    db.apply_migrations(connection)\n    yield connection\n    connection.close()\n\n\n@pytest.fixture\ndef client(conn):\n    pytest.importorskip(\"fastapi\")\n    pytest.importorskip(\"httpx\")\n    from fastapi.testclient import TestClient\n\n    from orderdesk.main import create_app\n\n    return TestClient(create_app(conn))\n\n\nclass FakeHttpServer:\n    \"\"\"A loopback HTTP server. Register answers with add(); inspect traffic with requests.\"\"\"\n\n    def __init__(self) -> None:\n        self.answers: dict[tuple[str, str], tuple[int, object]] = {}\n        self.requests: list[dict[str, object]] = []\n        owner = self\n\n        class Handler(BaseHTTPRequestHandler):\n            def _answer(self) -> None:\n                length = int(self.headers.get(\"Content-Length\") or 0)\n                raw = self.rfile.read(length) if length else b\"\"\n                owner.requests.append({\"method\": self.command, \"path\": self.path, \"body\": raw.decode(\"utf-8\")})\n                path_only = self.path.split(\"?\", 1)[0]\n                status, payload = owner.answers.get((self.command, path_only), (404, {\"detail\": \"no answer registered\"}))\n                data = json.dumps(payload).encode(\"utf-8\")\n                self.send_response(status)\n                self.send_header(\"Content-Type\", \"application/json\")\n                self.send_header(\"Content-Length\", str(len(data)))\n                self.end_headers()\n                self.wfile.write(data)\n\n            do_GET = _answer\n            do_POST = _answer\n\n            def log_message(self, *args: object) -> None:\n                return\n\n        self._server = ThreadingHTTPServer((\"localhost\", 0), Handler)\n        self.url = f\"http://localhost:{self._server.server_address[1]}\"\n        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)\n\n    def add(self, method: str, path: str, payload: object, status: int = 200) -> None:\n        self.answers[(method, path)] = (status, payload)\n\n    def start(self) -> None:\n        self._thread.start()\n\n    def stop(self) -> None:\n        self._server.shutdown()\n        self._server.server_close()\n\n\n@pytest.fixture\ndef http_server():\n    server = FakeHttpServer()\n    server.start()\n    yield server\n    server.stop()\n",
+     "id": "call_13",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "def test_refund_summary_endpoint(client, conn):\n    order = make_order(conn, status=\"paid\")\n    total = order[\"total_cents\"]\n    client.post(f\"/orders/{order['id']}/refunds\", json={\"amount_cents\": 500, \"reason\": \"late\"})\n    response = client.get(f\"/orders/{order['id']}/refund-summary\")\n    assert response.status_code == 200\n    assert response.json() == {\n        \"order_id\": order[\"id\"],\n        \"total_cents\": total,\n        \"refunded_cents\": 500,\n        \"remaining_cents\": total - 500,\n    }\n\n\ndef test_refund_summary_unknown_order_is_404(client):\n    assert client.get(\"/orders/999/refund-summary\").status_code == 404\n\n\ndef test_daily_revenue_report(client, conn):",
+      "old": "def test_daily_revenue_report(client, conn):",
+      "path": "tests/test_orders_routes.py"
+     },
+     "id": "call_14",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {},
+     "id": "call_15",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "edited tests/test_orders_routes.py",
+     "id": "call_14",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "..............................                                           [100%]\n30 passed in 0.78s",
+     "id": "call_15",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Added `GET /orders/{order_id}/refund-summary` in `orderdesk/routes/orders.py`, wired to the existing `refunds_service.refund_summary` (unknown orders return 404 via the existing `NotFound` handler), with two route tests added to `tests/test_orders_routes.py`; all 30 tests pass."
+     },
+     "id": "call_16",
+     "name": "finish"
+    }
+   ],
+   "turn": 8
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_16",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 8
+  }
+ ],
+ "turns": 8,
+ "usage": {
+  "cache_read_tokens": 36262,
+  "cache_write_tokens": 8134,
+  "input_tokens": 18,
+  "output_tokens": 2067
+ },
+ "variant": "none"
+}

@@ -1,0 +1,318 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/services/refunds.py\n+++ b/orderdesk/services/refunds.py\n@@ -5,6 +5,7 @@\n \n from orderdesk import audit\n from orderdesk.errors import OrderStateError, ValidationError\n+from orderdesk.money import round_div\n from orderdesk.repositories import refunds as refunds_repo\n from orderdesk.services import orders as orders_service\n \n@@ -33,7 +34,7 @@\n     with conn:\n         refund_id = refunds_repo.insert_refund(conn, order_id, amount_cents, reason)\n         audit.record(conn, actor, \"refund.created\", \"refund\", refund_id, {\"order_id\": order_id, \"amount_cents\": amount_cents})\n-    tax_portion_cents = amount_cents * order[\"tax_cents\"] // order[\"total_cents\"]\n+    tax_portion_cents = round_div(amount_cents * order[\"tax_cents\"], order[\"total_cents\"])\n     return {\n         \"id\": refund_id,\n         \"order_id\": order_id,\n--- a/tests/test_refunds_service.py\n+++ b/tests/test_refunds_service.py\n@@ -24,6 +24,15 @@\n         refunds_service.refund_order(conn, order[\"id\"], order[\"total_cents\"] + 1, \"too much\", \"tests\")\n \n \n+def test_tax_portion_of_partial_refund_rounds_half_up(conn):\n+    order = make_order(conn, status=\"paid\", items=[{\"sku\": \"SKU-1\", \"quantity\": 1, \"unit_price_cents\": 1000}])\n+    # Make the tax share land exactly on a half cent: 1 cent of tax on a 2-cent refund of a 4-cent order is 0.5.\n+    with conn:\n+        conn.execute(\"UPDATE orders SET total_cents = 4, tax_cents = 1 WHERE id = ?\", (order[\"id\"],))\n+    refund = refunds_service.refund_order(conn, order[\"id\"], 2, \"partial\", \"tests\")\n+    assert refund[\"tax_portion_cents\"] == 1\n+\n+\n def test_tax_portion_of_full_refund(conn):\n     order = make_order(conn, status=\"paid\")\n     refund = refunds_service.refund_order(conn, order[\"id\"], order[\"total_cents\"], \"full\", \"tests\")\n",
+ "duration_s": 14.8,
+ "error": "",
+ "files_changed": [
+  "orderdesk/services/refunds.py",
+  "tests/test_refunds_service.py"
+ ],
+ "finished_at": "2026-12-17T23:29:33",
+ "model": "anthropic:claude-haiku-5-5",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "`refund_order` now computes `tax_portion_cents` with `money.round_div` (half up) instead of floor division, and a regression test covers a half-cent partial refund; full refunds still return the order's exact tax, and all 29 tests pass.",
+ "task": "h07_refund_tax_rounding",
+ "test_runs": 1,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/refunds.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/money.py"
+     },
+     "id": "call_2",
+     "name": "read_file"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "no such file: orderdesk/refunds.py",
+     "id": "call_1",
+     "is_error": true,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Money helpers. Amounts are integer cents; rates are integer basis points.\"\"\"\n\nfrom __future__ import annotations\n\n\ndef format_cents(cents: int) -> str:\n    \"\"\"Render cents as dollars, for example 1234 becomes \"$12.34\".\"\"\"\n    dollars, rest = divmod(cents, 100)\n    return f\"${dollars}.{rest:02d}\"\n\n\ndef round_div(numerator: int, denominator: int) -> int:\n    \"\"\"Integer division rounded half up, for a non-negative numerator.\"\"\"\n    return (2 * numerator + denominator) // (2 * denominator)\n\n\ndef apply_bps(cents: int, bps: int) -> int:\n    \"\"\"Return cents * bps / 10000, rounded half up.\"\"\"\n    return round_div(cents * bps, 10_000)\n\n\ndef split_evenly(total_cents: int, parts: int) -> list[int]:\n    \"\"\"Split an amount into the given number of parts that add up to the amount.\"\"\"\n    if parts <= 0:\n        raise ValueError(\"parts must be positive\")\n    base = total_cents // parts\n    return [base] * parts\n",
+     "id": "call_2",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_3",
+     "name": "list_files"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/services/refunds.py"
+     },
+     "id": "call_4",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_3",
+     "is_error": false,
+     "name": "list_files"
+    },
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import OrderStateError, ValidationError\nfrom orderdesk.repositories import refunds as refunds_repo\nfrom orderdesk.services import orders as orders_service\n\n\ndef refund_summary(conn: sqlite3.Connection, order_id: int) -> dict[str, int]:\n    order = orders_service.get_order(conn, order_id)\n    refunded_cents = refunds_repo.refunded_cents(conn, order_id)\n    return {\n        \"order_id\": order_id,\n        \"total_cents\": order[\"total_cents\"],\n        \"refunded_cents\": refunded_cents,\n        \"remaining_cents\": order[\"total_cents\"] - refunded_cents,\n    }\n\n\ndef refund_order(conn: sqlite3.Connection, order_id: int, amount_cents: int, reason: str, actor: str) -> dict[str, Any]:\n    \"\"\"Refund part or all of a paid or shipped order. tax_portion_cents is the tax inside the refund.\"\"\"\n    order = orders_service.get_order(conn, order_id)\n    if order[\"status\"] not in (\"paid\", \"shipped\"):\n        raise OrderStateError(\"only paid or shipped orders can be refunded\")\n    if amount_cents <= 0:\n        raise ValidationError(\"refund amount must be positive\")\n    summary = refund_summary(conn, order_id)\n    if amount_cents > summary[\"remaining_cents\"]:\n        raise ValidationError(\"refund is larger than the amount remaining\")\n    with conn:\n        refund_id = refunds_repo.insert_refund(conn, order_id, amount_cents, reason)\n        audit.record(conn, actor, \"refund.created\", \"refund\", refund_id, {\"order_id\": order_id, \"amount_cents\": amount_cents})\n    tax_portion_cents = amount_cents * order[\"tax_cents\"] // order[\"total_cents\"]\n    return {\n        \"id\": refund_id,\n        \"order_id\": order_id,\n        \"amount_cents\": amount_cents,\n        \"reason\": reason,\n        \"tax_portion_cents\": tax_portion_cents,\n    }\n\n\ndef list_refunds(conn: sqlite3.Connection, order_id: int) -> list[dict[str, Any]]:\n    orders_service.get_order(conn, order_id)\n    return refunds_repo.refunds_for_order(conn, order_id)\n",
+     "id": "call_4",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "The bug is the floor division on the last line. I'll switch it to `round_div` from `money.py`, then look at the existing tests before adding one.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_refunds_service.py"
+     },
+     "id": "call_5",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/factories.py"
+     },
+     "id": "call_6",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/conftest.py"
+     },
+     "id": "call_7",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "import pytest\n\nfrom orderdesk.errors import OrderStateError, ValidationError\nfrom orderdesk.services import refunds as refunds_service\nfrom tests.factories import make_order\n\n\ndef test_refund_paid_order(conn):\n    order = make_order(conn, status=\"paid\")\n    refund = refunds_service.refund_order(conn, order[\"id\"], 1000, \"damaged\", \"tests\")\n    assert refund[\"amount_cents\"] == 1000\n    assert refunds_service.refund_summary(conn, order[\"id\"])[\"refunded_cents\"] == 1000\n\n\ndef test_cannot_refund_open_order(conn):\n    order = make_order(conn)\n    with pytest.raises(OrderStateError):\n        refunds_service.refund_order(conn, order[\"id\"], 100, \"changed mind\", \"tests\")\n\n\ndef test_cannot_refund_more_than_remaining(conn):\n    order = make_order(conn, status=\"paid\")\n    with pytest.raises(ValidationError):\n        refunds_service.refund_order(conn, order[\"id\"], order[\"total_cents\"] + 1, \"too much\", \"tests\")\n\n\ndef test_tax_portion_of_full_refund(conn):\n    order = make_order(conn, status=\"paid\")\n    refund = refunds_service.refund_order(conn, order[\"id\"], order[\"total_cents\"], \"full\", \"tests\")\n    assert refund[\"tax_portion_cents\"] == order[\"tax_cents\"]\n",
+     "id": "call_5",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Test data builders. They write through the repositories, so no audit rows are created.\"\"\"\n\nfrom __future__ import annotations\n\nimport itertools\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\nfrom orderdesk.services import orders as orders_service\n\n_counter = itertools.count(1)\n\n\ndef make_customer(conn: sqlite3.Connection, email: str | None = None, name: str = \"Test Customer\") -> dict[str, Any]:\n    address = email or f\"customer{next(_counter)}@example.com\"\n    customer_id = customers_repo.insert_customer(conn, address, name)\n    conn.commit()\n    return {\"id\": customer_id, \"email\": address, \"name\": name}\n\n\ndef make_order(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    items: list[dict[str, Any]] | None = None,\n    status: str = \"open\",\n) -> dict[str, Any]:\n    owner = customer_id if customer_id is not None else make_customer(conn)[\"id\"]\n    lines = items or [{\"sku\": \"SKU-1\", \"quantity\": 2, \"unit_price_cents\": 1250}]\n    order = orders_service.create_order(conn, owner, lines, actor=\"tests\")\n    if status != \"open\":\n        with conn:\n            orders_repo.update_status(conn, order[\"id\"], status)\n        order = orders_service.get_order(conn, order[\"id\"])\n    return order\n",
+     "id": "call_6",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Shared fixtures. Tests use `conn` for the database and `client` for HTTP; they never open their own.\"\"\"\n\nfrom __future__ import annotations\n\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nimport json\nimport threading\n\nimport pytest\n\nfrom orderdesk import db\n\n\n@pytest.fixture\ndef conn():\n    connection = db.connect(\":memory:\")\n    db.apply_migrations(connection)\n    yield connection\n    connection.close()\n\n\n@pytest.fixture\ndef client(conn):\n    pytest.importorskip(\"fastapi\")\n    pytest.importorskip(\"httpx\")\n    from fastapi.testclient import TestClient\n\n    from orderdesk.main import create_app\n\n    return TestClient(create_app(conn))\n\n\nclass FakeHttpServer:\n    \"\"\"A loopback HTTP server. Register answers with add(); inspect traffic with requests.\"\"\"\n\n    def __init__(self) -> None:\n        self.answers: dict[tuple[str, str], tuple[int, object]] = {}\n        self.requests: list[dict[str, object]] = []\n        owner = self\n\n        class Handler(BaseHTTPRequestHandler):\n            def _answer(self) -> None:\n                length = int(self.headers.get(\"Content-Length\") or 0)\n                raw = self.rfile.read(length) if length else b\"\"\n                owner.requests.append({\"method\": self.command, \"path\": self.path, \"body\": raw.decode(\"utf-8\")})\n                path_only = self.path.split(\"?\", 1)[0]\n                status, payload = owner.answers.get((self.command, path_only), (404, {\"detail\": \"no answer registered\"}))\n                data = json.dumps(payload).encode(\"utf-8\")\n                self.send_response(status)\n                self.send_header(\"Content-Type\", \"application/json\")\n                self.send_header(\"Content-Length\", str(len(data)))\n                self.end_headers()\n                self.wfile.write(data)\n\n            do_GET = _answer\n            do_POST = _answer\n\n            def log_message(self, *args: object) -> None:\n                return\n\n        self._server = ThreadingHTTPServer((\"localhost\", 0), Handler)\n        self.url = f\"http://localhost:{self._server.server_address[1]}\"\n        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)\n\n    def add(self, method: str, path: str, payload: object, status: int = 200) -> None:\n        self.answers[(method, path)] = (status, payload)\n\n    def start(self) -> None:\n        self._thread.start()\n\n    def stop(self) -> None:\n        self._server.shutdown()\n        self._server.server_close()\n\n\n@pytest.fixture\ndef http_server():\n    server = FakeHttpServer()\n    server.start()\n    yield server\n    server.stop()\n",
+     "id": "call_7",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "Full refunds are safe under `round_div`: when the amount equals the total, the result is exactly the order's tax. Making the fix and adding a regression test.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "    tax_portion_cents = round_div(amount_cents * order[\"tax_cents\"], order[\"total_cents\"])",
+      "old": "    tax_portion_cents = amount_cents * order[\"tax_cents\"] // order[\"total_cents\"]",
+      "path": "orderdesk/services/refunds.py"
+     },
+     "id": "call_8",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "from orderdesk.errors import OrderStateError, ValidationError\nfrom orderdesk.money import round_div\n",
+      "old": "from orderdesk.errors import OrderStateError, ValidationError\n",
+      "path": "orderdesk/services/refunds.py"
+     },
+     "id": "call_9",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "def test_tax_portion_of_partial_refund_rounds_half_up(conn):\n    order = make_order(conn, status=\"paid\", items=[{\"sku\": \"SKU-1\", \"quantity\": 1, \"unit_price_cents\": 1000}])\n    # Make the tax share land exactly on a half cent: 1 cent of tax on a 2-cent refund of a 4-cent order is 0.5.\n    with conn:\n        conn.execute(\"UPDATE orders SET total_cents = 4, tax_cents = 1 WHERE id = ?\", (order[\"id\"],))\n    refund = refunds_service.refund_order(conn, order[\"id\"], 2, \"partial\", \"tests\")\n    assert refund[\"tax_portion_cents\"] == 1\n\n\ndef test_tax_portion_of_full_refund(conn):",
+      "old": "def test_tax_portion_of_full_refund(conn):",
+      "path": "tests/test_refunds_service.py"
+     },
+     "id": "call_10",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/refunds.py",
+     "id": "call_8",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited orderdesk/services/refunds.py",
+     "id": "call_9",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited tests/test_refunds_service.py",
+     "id": "call_10",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "I assumed the `orders` column names in that test, so I'll check the schema and run the suite.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "migrations/0002_create_orders.sql"
+     },
+     "id": "call_11",
+     "name": "read_file"
+    },
+    {
+     "arguments": {},
+     "id": "call_12",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "-- migrate:up\nCREATE TABLE orders (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    customer_id INTEGER NOT NULL REFERENCES customers (id),\n    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'paid', 'shipped', 'cancelled')),\n    subtotal_cents INTEGER NOT NULL,\n    tax_cents INTEGER NOT NULL,\n    total_cents INTEGER NOT NULL,\n    created_at TEXT NOT NULL DEFAULT (datetime('now')),\n    updated_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE TABLE order_items (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    order_id INTEGER NOT NULL REFERENCES orders (id),\n    sku TEXT NOT NULL,\n    quantity INTEGER NOT NULL CHECK (quantity > 0),\n    unit_price_cents INTEGER NOT NULL\n);\n\n-- migrate:down\nDROP TABLE order_items;\nDROP TABLE orders;\n",
+     "id": "call_11",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": ".............................                                            [100%]\n29 passed in 1.19s",
+     "id": "call_12",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "The schema columns match the test's UPDATE, and all 29 tests pass, including the new regression test. The old floor division gives 0 for that case and the fix gives 1.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "`refund_order` now computes `tax_portion_cents` with `money.round_div` (half up) instead of floor division, and a regression test covers a half-cent partial refund; full refunds still return the order's exact tax, and all 29 tests pass."
+     },
+     "id": "call_13",
+     "name": "finish"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_13",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  }
+ ],
+ "turns": 6,
+ "usage": {
+  "cache_read_tokens": 20028,
+  "cache_write_tokens": 5772,
+  "input_tokens": 14,
+  "output_tokens": 1905
+ },
+ "variant": "short"
+}

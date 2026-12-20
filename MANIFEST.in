@@ -1,0 +1,11 @@
+include SECURITY.md
+include CHANGELOG.md
+include PREREGISTRATION.json
+recursive-include tests *.py
+recursive-include tasks *.py
+recursive-include target *
+recursive-include guidance *.md
+recursive-include workshop *
+recursive-include src/agent_ablation/data *.json
+recursive-include results *
+prune target/**/__pycache__

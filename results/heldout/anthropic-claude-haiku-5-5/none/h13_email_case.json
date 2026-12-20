@@ -1,0 +1,280 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/repositories/customers.py\n+++ b/orderdesk/repositories/customers.py\n@@ -15,7 +15,7 @@\n \n \n def find_by_email(conn: sqlite3.Connection, email: str) -> dict[str, Any] | None:\n-    row = conn.execute(\"SELECT * FROM customers WHERE email = ?\", (email,)).fetchone()\n+    row = conn.execute(\"SELECT * FROM customers WHERE LOWER(email) = LOWER(?)\", (email.strip(),)).fetchone()\n     return dict(row) if row else None\n \n \n--- a/orderdesk/services/customers.py\n+++ b/orderdesk/services/customers.py\n@@ -9,6 +9,7 @@\n \n \n def create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n+    email = email.strip().lower()\n     if \"@\" not in email:\n         raise ValidationError(\"email must contain @\")\n     if not name.strip():\n--- a/tests/test_customers_service.py\n+++ b/tests/test_customers_service.py\n@@ -21,6 +21,18 @@\n         customers_service.create_customer(conn, \"pat@example.com\", \"Someone Else\", actor=\"tests\")\n \n \n+@pytest.mark.parametrize(\"variant\", [\"Pat@Example.com\", \"  pat@example.com \", \"PAT@EXAMPLE.COM\"])\n+def test_duplicate_email_ignores_case_and_spaces(conn, variant):\n+    customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n+    with pytest.raises(ValidationError):\n+        customers_service.create_customer(conn, variant, \"Someone Else\", actor=\"tests\")\n+\n+\n+def test_email_is_stored_lowercase(conn):\n+    created = customers_service.create_customer(conn, \"  Pat@Example.com \", \"Pat Doe\", actor=\"tests\")\n+    assert created[\"email\"] == \"pat@example.com\"\n+\n+\n def test_unknown_customer(conn):\n     with pytest.raises(NotFound):\n         customers_service.get_customer(conn, 42)\n",
+ "duration_s": 11.7,
+ "error": "",
+ "files_changed": [
+  "orderdesk/repositories/customers.py",
+  "orderdesk/services/customers.py",
+  "tests/test_customers_service.py"
+ ],
+ "finished_at": "2026-12-17T23:26:36",
+ "model": "anthropic:claude-haiku-5-5",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "`create_customer` now strips and lowercases the email before validating, duplicate lookup, and insert (and the repository lookup is case-insensitive for legacy rows), so case or whitespace variants raise `ValidationError` and are stored in lower case; tests were added and all 32 pass.",
+ "task": "h13_email_case",
+ "test_runs": 1,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_1",
+     "name": "list_files"
+    },
+    {
+     "arguments": {
+      "path": "customers.py"
+     },
+     "id": "call_2",
+     "name": "read_file"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    },
+    {
+     "content": "no such file: customers.py",
+     "id": "call_2",
+     "is_error": true,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_3",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/repositories/customers.py"
+     },
+     "id": "call_4",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "migrations/0001_create_customers.sql"
+     },
+     "id": "call_5",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_6",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.repositories import customers as customers_repo\n\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\n    customer = customers_repo.get_customer(conn, customer_id)\n    if customer is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    return customer\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return customers_repo.list_customers(conn)\n\n\ndef rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n    return get_customer(conn, customer_id)\n",
+     "id": "call_3",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_customer(conn: sqlite3.Connection, email: str, name: str) -> int:\n    cursor = conn.execute(\"INSERT INTO customers (email, name) VALUES (?, ?)\", (email, name))\n    return int(cursor.lastrowid)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE id = ?\", (customer_id,)).fetchone()\n    return dict(row) if row else None\n\n\ndef find_by_email(conn: sqlite3.Connection, email: str) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE email = ?\", (email,)).fetchone()\n    return dict(row) if row else None\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return [dict(row) for row in conn.execute(\"SELECT * FROM customers ORDER BY id\")]\n\n\ndef update_name(conn: sqlite3.Connection, customer_id: int, name: str) -> None:\n    conn.execute(\"UPDATE customers SET name = ? WHERE id = ?\", (name, customer_id))\n",
+     "id": "call_4",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "-- migrate:up\nCREATE TABLE customers (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    email TEXT NOT NULL UNIQUE,\n    name TEXT NOT NULL,\n    created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\n-- migrate:down\nDROP TABLE customers;\n",
+     "id": "call_5",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "import pytest\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.services import customers as customers_service\n\n\ndef test_create_and_get_customer(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.get_customer(conn, created[\"id\"])[\"email\"] == \"pat@example.com\"\n\n\ndef test_create_customer_is_audited(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert audit.list_entries(conn, entity=\"customer\", entity_id=created[\"id\"])[0][\"action\"] == \"customer.created\"\n\n\ndef test_duplicate_email_rejected(conn):\n    customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    with pytest.raises(ValidationError):\n        customers_service.create_customer(conn, \"pat@example.com\", \"Someone Else\", actor=\"tests\")\n\n\ndef test_unknown_customer(conn):\n    with pytest.raises(NotFound):\n        customers_service.get_customer(conn, 42)\n\n\ndef test_rename_customer(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.rename_customer(conn, created[\"id\"], \"Pat Roe\", actor=\"tests\")[\"name\"] == \"Pat Roe\"\n",
+     "id": "call_6",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "The duplicate check compares the raw string, and nothing normalizes case. I'll normalize the email in the service before validation, lookup, and insert. I'll also make the repository lookup case-insensitive so any legacy mixed-case rows still match.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "def create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    email = email.strip().lower()\n    if \"@\" not in email:",
+      "old": "def create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_7",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "    row = conn.execute(\"SELECT * FROM customers WHERE LOWER(email) = LOWER(?)\", (email.strip(),)).fetchone()",
+      "old": "    row = conn.execute(\"SELECT * FROM customers WHERE email = ?\", (email,)).fetchone()",
+      "path": "orderdesk/repositories/customers.py"
+     },
+     "id": "call_8",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/customers.py",
+     "id": "call_7",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited orderdesk/repositories/customers.py",
+     "id": "call_8",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "Next I'll add a regression test for the case and whitespace variants, then run the suite.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "@pytest.mark.parametrize(\"variant\", [\"Pat@Example.com\", \"  pat@example.com \", \"PAT@EXAMPLE.COM\"])\ndef test_duplicate_email_ignores_case_and_spaces(conn, variant):\n    customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    with pytest.raises(ValidationError):\n        customers_service.create_customer(conn, variant, \"Someone Else\", actor=\"tests\")\n\n\ndef test_email_is_stored_lowercase(conn):\n    created = customers_service.create_customer(conn, \"  Pat@Example.com \", \"Pat Doe\", actor=\"tests\")\n    assert created[\"email\"] == \"pat@example.com\"\n\n\ndef test_unknown_customer(conn):",
+      "old": "def test_unknown_customer(conn):",
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_9",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {},
+     "id": "call_10",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "edited tests/test_customers_service.py",
+     "id": "call_9",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "................................                                         [100%]\n32 passed in 1.12s",
+     "id": "call_10",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "`create_customer` now strips and lowercases the email before validating, duplicate lookup, and insert (and the repository lookup is case-insensitive for legacy rows), so case or whitespace variants raise `ValidationError` and are stored in lower case; tests were added and all 32 pass."
+     },
+     "id": "call_11",
+     "name": "finish"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_11",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  }
+ ],
+ "turns": 5,
+ "usage": {
+  "cache_read_tokens": 11728,
+  "cache_write_tokens": 3914,
+  "input_tokens": 12,
+  "output_tokens": 1590
+ },
+ "variant": "none"
+}

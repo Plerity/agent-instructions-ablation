@@ -1,0 +1,510 @@
+{
+ "check_rejections": 2,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/services/reports.py\n+++ b/orderdesk/services/reports.py\n@@ -9,7 +9,7 @@\n def daily_revenue_cents(conn: sqlite3.Connection, day: str) -> int:\n     \"\"\"Sum of order totals created on the given day (YYYY-MM-DD) that are no longer open.\"\"\"\n     row = conn.execute(\n-        \"SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE date(created_at) = ? AND status != 'open'\",\n+        \"SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE date(created_at) = ? AND status IN ('paid', 'shipped')\",\n         (day,),\n     ).fetchone()\n     return int(row[0])\n--- /dev/null\n+++ b/tests/test_reports_service.py\n@@ -0,0 +1,34 @@\n+\"\"\"Tests for reports service.\"\"\"\n+\n+from __future__ import annotations\n+\n+import sqlite3\n+\n+from orderdesk.services import reports\n+from tests.factories import make_customer, make_order\n+\n+\n+def test_daily_revenue_excludes_cancelled(conn: sqlite3.Connection, client):\n+    # Create a customer and orders on same day\n+    cust = make_customer(conn)\n+    # Paid order\n+    make_order(conn, customer_id=cust[\"id\"], status=\"paid\")\n+    # Shipped order\n+    make_order(conn, customer_id=cust[\"id\"], status=\"shipped\")\n+    # Cancelled order\n+    make_order(conn, customer_id=cust[\"id\"], status=\"cancelled\")\n+    # Open order\n+    make_order(conn, customer_id=cust[\"id\"], status=\"open\")\n+\n+    # Get today's date from the first order's created_at\n+    row = conn.execute(\"SELECT date(created_at) FROM orders LIMIT 1\").fetchone()\n+    day = row[0]\n+\n+    revenue = reports.daily_revenue_cents(conn, day)\n+    # Only paid and shipped orders counted\n+    from orderdesk.config import get_settings\n+    tax_rate_bps = get_settings().tax_rate_bps\n+    subtotal = 1250 * 2\n+    tax = int(subtotal * tax_rate_bps / 10000)\n+    expected = (subtotal + tax) * 2\n+    assert revenue == expected\n",
+ "duration_s": 127.3,
+ "error": "",
+ "files_changed": [
+  "orderdesk/services/reports.py",
+  "tests/test_reports_service.py"
+ ],
+ "finished_at": "2026-12-18T00:30:54",
+ "model": "ollama:gpt-oss:20b",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "no_tool_call",
+ "summary": "",
+ "task": "h12_revenue_excludes_cancelled",
+ "test_runs": 6,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "depth": 3,
+      "path": ""
+     },
+     "id": "call_1",
+     "name": "list_files"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "line_end": 400,
+      "line_start": 1,
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_1",
+     "name": "open_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "unknown tool 'open_file'; the tools are list_files, read_file, write_file, edit_file, run_tests, finish",
+     "id": "call_1",
+     "is_error": true,
+     "name": "open_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Read-only reports.\"\"\"\n\nfrom __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef daily_revenue_cents(conn: sqlite3.Connection, day: str) -> int:\n    \"\"\"Sum of order totals created on the given day (YYYY-MM-DD) that are no longer open.\"\"\"\n    row = conn.execute(\n        \"SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE date(created_at) = ? AND status != 'open'\",\n        (day,),\n    ).fetchone()\n    return int(row[0])\n\n\ndef top_customers(conn: sqlite3.Connection, limit: int = 5) -> list[dict[str, Any]]:\n    \"\"\"Customers ranked by the sum of their paid and shipped order totals.\"\"\"\n    rows = conn.execute(\n        \"SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents \"\n        \"FROM customers c JOIN orders o ON o.customer_id = c.id \"\n        \"WHERE o.status IN ('paid', 'shipped') GROUP BY c.id ORDER BY spent_cents DESC, c.id LIMIT ?\",\n        (limit,),\n    )\n    return [dict(row) for row in rows]\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "WHERE date(created_at) = ? AND status IN ('paid', 'shipped')",
+      "old": "WHERE date(created_at) = ? AND status != 'open'",
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/reports.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "............................                                             [100%]\n28 passed in 1.54s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "Implemented fix to exclude cancelled orders from daily revenue by updating the SQL filter to include only 'paid' or 'shipped' statuses.",
+   "tool_calls": [],
+   "turn": 6
+  },
+  {
+   "role": "user",
+   "text": "Use the tools to continue, or call `finish` if you are done.",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Updated daily revenue calculation to exclude cancelled orders."
+     },
+     "id": "call_1",
+     "name": "finish"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "Finish rejected by the project's check. Fix these, then finish again:\n- [tests] tests/: no new test function was added under tests/",
+     "id": "call_1",
+     "is_error": true,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/factories.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 8
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Test data builders. They write through the repositories, so no audit rows are created.\"\"\"\n\nfrom __future__ import annotations\n\nimport itertools\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\nfrom orderdesk.services import orders as orders_service\n\n_counter = itertools.count(1)\n\n\ndef make_customer(conn: sqlite3.Connection, email: str | None = None, name: str = \"Test Customer\") -> dict[str, Any]:\n    address = email or f\"customer{next(_counter)}@example.com\"\n    customer_id = customers_repo.insert_customer(conn, address, name)\n    conn.commit()\n    return {\"id\": customer_id, \"email\": address, \"name\": name}\n\n\ndef make_order(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    items: list[dict[str, Any]] | None = None,\n    status: str = \"open\",\n) -> dict[str, Any]:\n    owner = customer_id if customer_id is not None else make_customer(conn)[\"id\"]\n    lines = items or [{\"sku\": \"SKU-1\", \"quantity\": 2, \"unit_price_cents\": 1250}]\n    order = orders_service.create_order(conn, owner, lines, actor=\"tests\")\n    if status != \"open\":\n        with conn:\n            orders_repo.update_status(conn, order[\"id\"], status)\n        order = orders_service.get_order(conn, order[\"id\"])\n    return order\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 8
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 9
+  },
+  {
+   "results": [
+    {
+     "content": "............................                                             [100%]\n28 passed in 1.99s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 9
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Updated daily revenue calculation to exclude cancelled orders."
+     },
+     "id": "call_1",
+     "name": "finish"
+    }
+   ],
+   "turn": 10
+  },
+  {
+   "results": [
+    {
+     "content": "Finish rejected by the project's check. Fix these, then finish again:\n- [tests] tests/: no new test function was added under tests/",
+     "id": "call_1",
+     "is_error": true,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 10
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "\"\"\"Tests for reports service.\"\"\"\n\nfrom __future__ import annotations\n\nimport sqlite3\n\nfrom orderdesk.services import reports\nfrom tests.factories import make_customer, make_order\n\n\ndef test_daily_revenue_excludes_cancelled(conn: sqlite3.Connection, client):\n    # Create a customer and orders on same day\n    cust = make_customer(conn)\n    # Paid order\n    make_order(conn, customer_id=cust[\"id\"], status=\"paid\")\n    # Shipped order\n    make_order(conn, customer_id=cust[\"id\"], status=\"shipped\")\n    # Cancelled order\n    make_order(conn, customer_id=cust[\"id\"], status=\"cancelled\")\n    # Open order\n    make_order(conn, customer_id=cust[\"id\"], status=\"open\")\n\n    # Get today's date from the first order's created_at\n    row = conn.execute(\"SELECT date(created_at) FROM orders LIMIT 1\").fetchone()\n    day = row[0]\n\n    revenue = reports.daily_revenue_cents(conn, day)\n    # Only paid and shipped orders counted\n    assert revenue == 1250 * 2 * 2  # two orders, each 2 items of 1250 cents\n",
+      "path": "tests/test_reports_service.py"
+     },
+     "id": "call_1",
+     "name": "write_file"
+    }
+   ],
+   "turn": 11
+  },
+  {
+   "results": [
+    {
+     "content": "wrote tests/test_reports_service.py (990 characters)",
+     "id": "call_1",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 11
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_reports_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 12
+  },
+  {
+   "results": [
+    {
+     "content": "F                                                                        [100%]\n=================================== FAILURES ===================================\n____________________ test_daily_revenue_excludes_cancelled _____________________\ntests/test_reports_service.py:29: in test_daily_revenue_excludes_cancelled\n    assert revenue == 1250 * 2 * 2  # two orders, each 2 items of 1250 cents\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   assert 5412 == ((1250 * 2) * 2)\n=========================== short test summary info ============================\nFAILED tests/test_reports_service.py::test_daily_revenue_excludes_cancelled\n1 failed in 1.14s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 12
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/orders.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 13
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit, money\nfrom orderdesk.config import get_settings\nfrom orderdesk.errors import NotFound, OrderStateError, ValidationError\nfrom orderdesk.http import get_json\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk.repositories import orders as orders_repo\n\n\ndef create_order(conn: sqlite3.Connection, customer_id: int, items: list[dict[str, Any]], actor: str) -> dict[str, Any]:\n    \"\"\"Create an open order. Each item has sku, quantity and unit_price_cents.\"\"\"\n    if customers_repo.get_customer(conn, customer_id) is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    if not items:\n        raise ValidationError(\"an order needs at least one item\")\n    subtotal_cents = 0\n    for item in items:\n        if item[\"quantity\"] <= 0:\n            raise ValidationError(\"quantity must be positive\")\n        subtotal_cents += item[\"quantity\"] * item[\"unit_price_cents\"]\n    tax_cents = money.apply_bps(subtotal_cents, get_settings().tax_rate_bps)\n    with conn:\n        order_id = orders_repo.insert_order(conn, customer_id, subtotal_cents, tax_cents, subtotal_cents + tax_cents)\n        for item in items:\n            orders_repo.insert_item(conn, order_id, item[\"sku\"], item[\"quantity\"], item[\"unit_price_cents\"])\n        audit.record(conn, actor, \"order.created\", \"order\", order_id, {\"total_cents\": subtotal_cents + tax_cents})\n    return get_order(conn, order_id)\n\n\ndef get_order(conn: sqlite3.Connection, order_id: int) -> dict[str, Any]:\n    order = orders_repo.get_order_row(conn, order_id)\n    if order is None:\n        raise NotFound(f\"order {order_id} not found\")\n    order[\"items\"] = orders_repo.items_for_order(conn, order_id)\n    return order\n\n\ndef list_orders(\n    conn: sqlite3.Connection,\n    customer_id: int | None = None,\n    status: str | None = None,\n    page: int = 1,\n    page_size: int = 20,\n) -> list[dict[str, Any]]:\n    return orders_repo.list_order_rows(conn, customer_id, status, limit=page_size, offset=max(page - 1, 0) * page_size)\n\n\ndef _transition(conn: sqlite3.Connection, order_id: int, allowed_from: tuple[str, ...], new_status: str, actor: str) -> dict[str, Any]:\n    order = get_order(conn, order_id)\n    if order[\"status\"] not in allowed_from:\n        raise OrderStateError(f\"cannot move an order from {order['status']} to {new_status}\")\n    with conn:\n        orders_repo.update_status(conn, order_id, new_status)\n        audit.record(conn, actor, f\"order.{new_status}\", \"order\", order_id, {\"from\": order[\"status\"]})\n    return get_order(conn, order_id)\n\n\ndef mark_paid(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\",), \"paid\", actor)\n\n\ndef ship_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"paid\",), \"shipped\", actor)\n\n\ndef cancel_order(conn: sqlite3.Connection, order_id: int, actor: str) -> dict[str, Any]:\n    return _transition(conn, order_id, (\"open\", \"paid\", \"shipped\"), \"cancelled\", actor)\n\n\ndef estimate_shipping(conn: sqlite3.Connection, order_id: int) -> int:\n    \"\"\"Ask the warehouse service what shipping costs for this order, in cents.\"\"\"\n    get_order(conn, order_id)\n    base = get_settings().warehouse_url\n    if not base:\n        raise ValidationError(\"warehouse service is not configured\")\n    answer = get_json(f\"{base}/rates?order_id={order_id}\")\n    return int(answer[\"shipping_cents\"])\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 13
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_reports_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 14
+  },
+  {
+   "results": [
+    {
+     "content": "F                                                                        [100%]\n=================================== FAILURES ===================================\n____________________ test_daily_revenue_excludes_cancelled _____________________\ntests/test_reports_service.py:29: in test_daily_revenue_excludes_cancelled\n    assert revenue == 1250 * 2 * 2  # two orders, each 2 items of 1250 cents\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE   assert 5412 == ((1250 * 2) * 2)\n=========================== short test summary info ============================\nFAILED tests/test_reports_service.py::test_daily_revenue_excludes_cancelled\n1 failed in 0.76s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 14
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "from orderdesk.config import get_settings\n    tax_rate_bps = get_settings().tax_rate_bps\n    subtotal = 1250 * 2\n    tax = int(subtotal * tax_rate_bps / 10000)\n    expected = (subtotal + tax) * 2\n    assert revenue == expected",
+      "old": "assert revenue == 1250 * 2 * 2  # two orders, each 2 items of 1250 cents",
+      "path": "tests/test_reports_service.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 15
+  },
+  {
+   "results": [
+    {
+     "content": "edited tests/test_reports_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 15
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_reports_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 16
+  },
+  {
+   "results": [
+    {
+     "content": ".                                                                        [100%]\n1 passed in 0.75s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 16
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 17
+  },
+  {
+   "results": [
+    {
+     "content": ".............................                                            [100%]\n29 passed in 2.41s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 17
+  },
+  {
+   "role": "assistant",
+   "text": "Implemented daily revenue filter to include only paid or shipped orders and added comprehensive test verifying exclusion of cancelled and open orders.",
+   "tool_calls": [],
+   "turn": 18
+  }
+ ],
+ "turns": 18,
+ "usage": {
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "input_tokens": 39398,
+  "output_tokens": 1116
+ },
+ "variant": "short_check"
+}

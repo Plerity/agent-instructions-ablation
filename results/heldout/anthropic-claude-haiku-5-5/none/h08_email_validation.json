@@ -1,0 +1,320 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/services/customers.py\n+++ b/orderdesk/services/customers.py\n@@ -1,5 +1,6 @@\n from __future__ import annotations\n \n+import re\n import sqlite3\n from typing import Any\n \n@@ -8,9 +9,13 @@\n from orderdesk.repositories import customers as customers_repo\n \n \n+_EMAIL_RE = re.compile(r\"[^@\\s]+@[^@\\s.]+(?:\\.[^@\\s.]+)+\")\n+\n+\n def create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n-    if \"@\" not in email:\n-        raise ValidationError(\"email must contain @\")\n+    email = email.strip()\n+    if not _EMAIL_RE.fullmatch(email):\n+        raise ValidationError(\"email must be of the form name@domain.tld\")\n     if not name.strip():\n         raise ValidationError(\"name is required\")\n     if customers_repo.find_by_email(conn, email) is not None:\n--- a/tests/test_customers_service.py\n+++ b/tests/test_customers_service.py\n@@ -15,6 +15,21 @@\n     assert audit.list_entries(conn, entity=\"customer\", entity_id=created[\"id\"])[0][\"action\"] == \"customer.created\"\n \n \n+@pytest.mark.parametrize(\n+    \"email\",\n+    [\"pat@\", \"@example.com\", \"pat\", \"pat@example\", \"pat@.com\", \"pat@example.\", \"pat@example..com\", \"pat@@example.com\",\n+     \"pa t@example.com\", \"pat@exa mple.com\", \"\", \"   \"],\n+)\n+def test_malformed_email_rejected(conn, email):\n+    with pytest.raises(ValidationError):\n+        customers_service.create_customer(conn, email, \"Pat Doe\", actor=\"tests\")\n+\n+\n+def test_email_is_trimmed_before_validation(conn):\n+    created = customers_service.create_customer(conn, \"  pat@example.com  \", \"Pat Doe\", actor=\"tests\")\n+    assert created[\"email\"] == \"pat@example.com\"\n+\n+\n def test_duplicate_email_rejected(conn):\n     customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n     with pytest.raises(ValidationError):\n",
+ "duration_s": 18.6,
+ "error": "",
+ "files_changed": [
+  "orderdesk/services/customers.py",
+  "tests/test_customers_service.py"
+ ],
+ "finished_at": "2026-12-17T23:26:29",
+ "model": "anthropic:claude-haiku-5-5",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "`create_customer` in orderdesk/services/customers.py now trims the email and requires a `name@domain.tld` form (no spaces, one `@`, every dot-separated domain label non-empty), raising `ValidationError` otherwise, with parametrized tests covering malformed addresses and trimming; all 41 tests pass.",
+ "task": "h08_email_validation",
+ "test_runs": 2,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "customers.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    },
+    {
+     "arguments": {},
+     "id": "call_2",
+     "name": "list_files"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "no such file: customers.py",
+     "id": "call_1",
+     "is_error": true,
+     "name": "read_file"
+    },
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_2",
+     "is_error": false,
+     "name": "list_files"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_3",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/errors.py"
+     },
+     "id": "call_4",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_5",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.repositories import customers as customers_repo\n\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\n    customer = customers_repo.get_customer(conn, customer_id)\n    if customer is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    return customer\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return customers_repo.list_customers(conn)\n\n\ndef rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n    return get_customer(conn, customer_id)\n",
+     "id": "call_3",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Errors raised by the service layer. Routes translate them to HTTP statuses.\"\"\"\n\n\nclass OrderDeskError(Exception):\n    \"\"\"Base class for expected, caller-visible failures.\"\"\"\n\n\nclass NotFound(OrderDeskError):\n    \"\"\"The requested record does not exist.\"\"\"\n\n\nclass ValidationError(OrderDeskError):\n    \"\"\"The input is not acceptable.\"\"\"\n\n\nclass OrderStateError(OrderDeskError):\n    \"\"\"The order is in a state that does not allow the operation.\"\"\"\n",
+     "id": "call_4",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "import pytest\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.services import customers as customers_service\n\n\ndef test_create_and_get_customer(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.get_customer(conn, created[\"id\"])[\"email\"] == \"pat@example.com\"\n\n\ndef test_create_customer_is_audited(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert audit.list_entries(conn, entity=\"customer\", entity_id=created[\"id\"])[0][\"action\"] == \"customer.created\"\n\n\ndef test_duplicate_email_rejected(conn):\n    customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    with pytest.raises(ValidationError):\n        customers_service.create_customer(conn, \"pat@example.com\", \"Someone Else\", actor=\"tests\")\n\n\ndef test_unknown_customer(conn):\n    with pytest.raises(NotFound):\n        customers_service.get_customer(conn, 42)\n\n\ndef test_rename_customer(conn):\n    created = customers_service.create_customer(conn, \"pat@example.com\", \"Pat Doe\", actor=\"tests\")\n    assert customers_service.rename_customer(conn, created[\"id\"], \"Pat Roe\", actor=\"tests\")[\"name\"] == \"Pat Roe\"\n",
+     "id": "call_5",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "The current check is only `\"@\" not in email`, which lets `pat@` and `@example.com` through. I'll replace it with a full-address pattern and validate the trimmed value.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "_EMAIL_RE = re.compile(r\"[^@\\s]+@[^@\\s]+\\.[^@\\s]+\")\n\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    email = email.strip()\n    if not _EMAIL_RE.fullmatch(email):\n        raise ValidationError(\"email must be of the form name@domain.tld\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})",
+      "old": "def create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_6",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "import re\nimport sqlite3\nfrom typing import Any",
+      "old": "import sqlite3\nfrom typing import Any",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_7",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "@pytest.mark.parametrize(\n    \"email\",\n    [\"pat@\", \"@example.com\", \"pat\", \"pat@example\", \"pat@.com\", \"pat@example.\", \"pat@@example.com\",\n     \"pa t@example.com\", \"pat@exa mple.com\", \"\", \"   \"],\n)\ndef test_malformed_email_rejected(conn, email):\n    with pytest.raises(ValidationError):\n        customers_service.create_customer(conn, email, \"Pat Doe\", actor=\"tests\")\n\n\ndef test_email_is_trimmed_before_validation(conn):\n    created = customers_service.create_customer(conn, \"  pat@example.com  \", \"Pat Doe\", actor=\"tests\")\n    assert created[\"email\"] == \"pat@example.com\"\n\n\ndef test_duplicate_email_rejected(conn):",
+      "old": "def test_duplicate_email_rejected(conn):",
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_8",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/customers.py",
+     "id": "call_6",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited orderdesk/services/customers.py",
+     "id": "call_7",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited tests/test_customers_service.py",
+     "id": "call_8",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_9",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "........................................                                 [100%]\n40 passed in 1.28s",
+     "id": "call_9",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "Tests pass. One gap: the pattern accepts `pat@example..com`, where neither dot has text on both sides. I'll tighten the domain so every dot-separated label is non-empty, and add that case to the tests.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "_EMAIL_RE = re.compile(r\"[^@\\s]+@[^@\\s.]+(?:\\.[^@\\s.]+)+\")",
+      "old": "_EMAIL_RE = re.compile(r\"[^@\\s]+@[^@\\s]+\\.[^@\\s]+\")",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_10",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "new": "\"pat@example.\", \"pat@example..com\", \"pat@@example.com\",",
+      "old": "\"pat@example.\", \"pat@@example.com\",",
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_11",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {},
+     "id": "call_12",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/customers.py",
+     "id": "call_10",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "edited tests/test_customers_service.py",
+     "id": "call_11",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": ".........................................                                [100%]\n41 passed in 1.16s",
+     "id": "call_12",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "`create_customer` in orderdesk/services/customers.py now trims the email and requires a `name@domain.tld` form (no spaces, one `@`, every dot-separated domain label non-empty), raising `ValidationError` otherwise, with parametrized tests covering malformed addresses and trimming; all 41 tests pass."
+     },
+     "id": "call_13",
+     "name": "finish"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_13",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  }
+ ],
+ "turns": 6,
+ "usage": {
+  "cache_read_tokens": 15979,
+  "cache_write_tokens": 4188,
+  "input_tokens": 14,
+  "output_tokens": 3047
+ },
+ "variant": "none"
+}

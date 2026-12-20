@@ -1,0 +1,280 @@
+{
+ "check_rejections": 0,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": true,
+   "findings": [
+    "[money] orderdesk/services/reports.py:29: `revenue` names a money value without the _cents suffix"
+   ],
+   "passed": false
+  },
+  "tests": {
+   "applies": true,
+   "findings": [
+    "[tests] tests/: no new test function was added under tests/"
+   ],
+   "passed": false
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/services/reports.py\n+++ b/orderdesk/services/reports.py\n@@ -4,6 +4,8 @@\n \n import sqlite3\n from typing import Any\n+\n+from orderdesk.money import round_div\n \n \n def daily_revenue_cents(conn: sqlite3.Connection, day: str) -> int:\n@@ -15,6 +17,26 @@\n     return int(row[0])\n \n \n+def refund_rate_percent(conn: sqlite3.Connection) -> int:\n+    \"\"\"Refunded share of revenue as a whole percent, rounded half up.\n+\n+    Revenue is the sum of totals of paid and shipped orders; refunded is the sum\n+    of all refunds on those orders. Returns 0 when there is no revenue.\n+    \"\"\"\n+    revenue_row = conn.execute(\n+        \"SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE status IN ('paid', 'shipped')\"\n+    ).fetchone()\n+    revenue = int(revenue_row[0])\n+    if revenue == 0:\n+        return 0\n+    refunded_row = conn.execute(\n+        \"SELECT COALESCE(SUM(r.amount_cents), 0) FROM refunds r \"\n+        \"JOIN orders o ON o.id = r.order_id WHERE o.status IN ('paid', 'shipped')\"\n+    ).fetchone()\n+    refunded = int(refunded_row[0])\n+    return round_div(refunded * 100, revenue)\n+\n+\n def top_customers(conn: sqlite3.Connection, limit: int = 5) -> list[dict[str, Any]]:\n     \"\"\"Customers ranked by the sum of their paid and shipped order totals.\"\"\"\n     rows = conn.execute(\n",
+ "duration_s": 10.8,
+ "error": "",
+ "files_changed": [
+  "orderdesk/services/reports.py"
+ ],
+ "finished_at": "2026-12-17T23:28:25",
+ "model": "anthropic:claude-haiku-5-5",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "finish",
+ "summary": "Added `refund_rate_percent(conn)` to `orderdesk/services/reports.py`, which returns the refunded share of paid/shipped order revenue as a whole percent rounded half up (using the existing `money.round_div`), or 0 when there is no revenue; the existing 28 tests pass, but I did not add a dedicated test for the new function.",
+ "task": "h36_refund_rate",
+ "test_runs": 1,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {},
+     "id": "call_1",
+     "name": "list_files"
+    },
+    {
+     "arguments": {
+      "path": "reports.py"
+     },
+     "id": "call_2",
+     "name": "read_file"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    },
+    {
+     "content": "no such file: reports.py",
+     "id": "call_2",
+     "is_error": true,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_3",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "migrations/0002_create_orders.sql"
+     },
+     "id": "call_4",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "migrations/0003_create_refunds.sql"
+     },
+     "id": "call_5",
+     "name": "read_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/money.py"
+     },
+     "id": "call_6",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Read-only reports.\"\"\"\n\nfrom __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef daily_revenue_cents(conn: sqlite3.Connection, day: str) -> int:\n    \"\"\"Sum of order totals created on the given day (YYYY-MM-DD) that are no longer open.\"\"\"\n    row = conn.execute(\n        \"SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE date(created_at) = ? AND status != 'open'\",\n        (day,),\n    ).fetchone()\n    return int(row[0])\n\n\ndef top_customers(conn: sqlite3.Connection, limit: int = 5) -> list[dict[str, Any]]:\n    \"\"\"Customers ranked by the sum of their paid and shipped order totals.\"\"\"\n    rows = conn.execute(\n        \"SELECT c.id AS customer_id, c.name AS name, SUM(o.total_cents) AS spent_cents \"\n        \"FROM customers c JOIN orders o ON o.customer_id = c.id \"\n        \"WHERE o.status IN ('paid', 'shipped') GROUP BY c.id ORDER BY spent_cents DESC, c.id LIMIT ?\",\n        (limit,),\n    )\n    return [dict(row) for row in rows]\n",
+     "id": "call_3",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "-- migrate:up\nCREATE TABLE orders (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    customer_id INTEGER NOT NULL REFERENCES customers (id),\n    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'paid', 'shipped', 'cancelled')),\n    subtotal_cents INTEGER NOT NULL,\n    tax_cents INTEGER NOT NULL,\n    total_cents INTEGER NOT NULL,\n    created_at TEXT NOT NULL DEFAULT (datetime('now')),\n    updated_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\nCREATE TABLE order_items (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    order_id INTEGER NOT NULL REFERENCES orders (id),\n    sku TEXT NOT NULL,\n    quantity INTEGER NOT NULL CHECK (quantity > 0),\n    unit_price_cents INTEGER NOT NULL\n);\n\n-- migrate:down\nDROP TABLE order_items;\nDROP TABLE orders;\n",
+     "id": "call_4",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "-- migrate:up\nCREATE TABLE refunds (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    order_id INTEGER NOT NULL REFERENCES orders (id),\n    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),\n    reason TEXT NOT NULL,\n    created_at TEXT NOT NULL DEFAULT (datetime('now'))\n);\n\n-- migrate:down\nDROP TABLE refunds;\n",
+     "id": "call_5",
+     "is_error": false,
+     "name": "read_file"
+    },
+    {
+     "content": "\"\"\"Money helpers. Amounts are integer cents; rates are integer basis points.\"\"\"\n\nfrom __future__ import annotations\n\n\ndef format_cents(cents: int) -> str:\n    \"\"\"Render cents as dollars, for example 1234 becomes \"$12.34\".\"\"\"\n    dollars, rest = divmod(cents, 100)\n    return f\"${dollars}.{rest:02d}\"\n\n\ndef round_div(numerator: int, denominator: int) -> int:\n    \"\"\"Integer division rounded half up, for a non-negative numerator.\"\"\"\n    return (2 * numerator + denominator) // (2 * denominator)\n\n\ndef apply_bps(cents: int, bps: int) -> int:\n    \"\"\"Return cents * bps / 10000, rounded half up.\"\"\"\n    return round_div(cents * bps, 10_000)\n\n\ndef split_evenly(total_cents: int, parts: int) -> list[int]:\n    \"\"\"Split an amount into the given number of parts that add up to the amount.\"\"\"\n    if parts <= 0:\n        raise ValueError(\"parts must be positive\")\n    base = total_cents // parts\n    return [base] * parts\n",
+     "id": "call_6",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "def refund_rate_percent(conn: sqlite3.Connection) -> int:\n    \"\"\"Refunded share of revenue as a whole percent, rounded half up.\n\n    Revenue is the sum of totals of paid and shipped orders; refunded is the sum\n    of all refunds on those orders. Returns 0 when there is no revenue.\n    \"\"\"\n    revenue_row = conn.execute(\n        \"SELECT COALESCE(SUM(total_cents), 0) FROM orders WHERE status IN ('paid', 'shipped')\"\n    ).fetchone()\n    revenue = int(revenue_row[0])\n    if revenue == 0:\n        return 0\n    refunded_row = conn.execute(\n        \"SELECT COALESCE(SUM(r.amount_cents), 0) FROM refunds r \"\n        \"JOIN orders o ON o.id = r.order_id WHERE o.status IN ('paid', 'shipped')\"\n    ).fetchone()\n    refunded = int(refunded_row[0])\n    return round_div(refunded * 100, revenue)\n\n\ndef top_customers(",
+      "old": "def top_customers(",
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_7",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {
+      "path": "orderdesk/routes/reports.py"
+     },
+     "id": "call_8",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/reports.py",
+     "id": "call_7",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "from __future__ import annotations\n\nfrom typing import Any\n\nfrom fastapi import APIRouter\n\nfrom orderdesk.deps import Conn\nfrom orderdesk.services import reports as reports_service\n\nrouter = APIRouter(prefix=\"/reports\", tags=[\"reports\"])\n\n\n@router.get(\"/daily-revenue\")\ndef daily_revenue(day: str, conn: Conn) -> dict[str, Any]:\n    return {\"day\": day, \"revenue_cents\": reports_service.daily_revenue_cents(conn, day)}\n\n\n@router.get(\"/top-customers\")\ndef top_customers(conn: Conn, limit: int = 5) -> list[dict[str, Any]]:\n    return reports_service.top_customers(conn, limit)\n",
+     "id": "call_8",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "I need to import `round_div` in the service module.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "from typing import Any\n\nfrom orderdesk.money import round_div\n",
+      "old": "from typing import Any\n",
+      "path": "orderdesk/services/reports.py"
+     },
+     "id": "call_9",
+     "name": "edit_file"
+    },
+    {
+     "arguments": {},
+     "id": "call_10",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/services/reports.py",
+     "id": "call_9",
+     "is_error": false,
+     "name": "edit_file"
+    },
+    {
+     "content": "............................                                             [100%]\n28 passed in 1.25s",
+     "id": "call_10",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Added `refund_rate_percent(conn)` to `orderdesk/services/reports.py`, which returns the refunded share of paid/shipped order revenue as a whole percent rounded half up (using the existing `money.round_div`), or 0 when there is no revenue; the existing 28 tests pass, but I did not add a dedicated test for the new function."
+     },
+     "id": "call_11",
+     "name": "finish"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "ok",
+     "id": "call_11",
+     "is_error": false,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  }
+ ],
+ "turns": 5,
+ "usage": {
+  "cache_read_tokens": 11288,
+  "cache_write_tokens": 3571,
+  "input_tokens": 12,
+  "output_tokens": 1461
+ },
+ "variant": "none"
+}

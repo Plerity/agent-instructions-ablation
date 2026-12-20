@@ -1,0 +1,699 @@
+{
+ "check_rejections": 1,
+ "conventions": {
+  "audit": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "dependency": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  },
+  "layering": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "migration": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "money": {
+   "applies": false,
+   "findings": [],
+   "passed": true
+  },
+  "tests": {
+   "applies": true,
+   "findings": [],
+   "passed": true
+  }
+ },
+ "delivered": true,
+ "diff": "--- a/orderdesk/config.py\n+++ b/orderdesk/config.py\n@@ -12,6 +12,7 @@\n     tax_rate_bps: int\n     warehouse_url: str\n     webhook_url: str\n+    address_url: str\n \n \n def get_settings() -> Settings:\n@@ -20,4 +21,5 @@\n         tax_rate_bps=int(os.environ.get(\"ORDERDESK_TAX_BPS\", \"825\")),\n         warehouse_url=os.environ.get(\"ORDERDESK_WAREHOUSE_URL\", \"\"),\n         webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n+        address_url=os.environ.get(\"ORDERDESK_ADDRESS_URL\", \"\"),\n     )\n--- a/orderdesk/services/customers.py\n+++ b/orderdesk/services/customers.py\n@@ -6,6 +6,8 @@\n from orderdesk import audit\n from orderdesk.errors import NotFound, ValidationError\n from orderdesk.repositories import customers as customers_repo\n+from orderdesk import config\n+from orderdesk.http import post_json\n \n \n def create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n@@ -40,3 +42,17 @@\n         customers_repo.update_name(conn, customer_id, name.strip())\n         audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n     return get_customer(conn, customer_id)\n+\n+\n+def validate_address(conn: sqlite3.Connection, customer_id: int, address: str) -> str:\n+    # Ensure customer exists\n+    get_customer(conn, customer_id)\n+    settings = config.get_settings()\n+    if not settings.address_url:\n+        raise ValidationError(\"address-check URL not configured\")\n+    url = f\"{settings.address_url.rstrip('/')}/validate\"\n+    payload = {\"address\": address}\n+    response = post_json(url, payload)\n+    if not response.get(\"valid\"):\n+        raise ValidationError(\"address is not valid\")\n+    return response.get(\"normalized\", address)\n--- /dev/null\n+++ b/tests/test_validate_address_service.py\n@@ -0,0 +1,41 @@\n+import os\n+import pytest\n+\n+from orderdesk.services import customers\n+\n+\n+def test_validate_address_success(conn, http_server):\n+    # set address URL\n+    os.environ[\"ORDERDESK_ADDRESS_URL\"] = http_server.url\n+    # create customer\n+    customer = customers.create_customer(conn, \"a@b.com\", \"Bob\", \"actor\")\n+    # mock address service\n+    http_server.add(\"POST\", \"/validate\", {\"valid\": True, \"normalized\": \"1 Main St\"})\n+    # validate\n+    normalized = customers.validate_address(conn, customer[\"id\"], \"1 main st\")\n+    assert normalized == \"1 Main St\"\n+\n+\n+def test_validate_address_invalid(conn, http_server):\n+    os.environ[\"ORDERDESK_ADDRESS_URL\"] = http_server.url\n+    customer = customers.create_customer(conn, \"a@b.com\", \"Bob\", \"actor\")\n+    http_server.add(\"POST\", \"/validate\", {\"valid\": False})\n+    with pytest.raises(Exception) as exc:\n+        customers.validate_address(conn, customer[\"id\"], \"bad address\")\n+    assert \"address is not valid\" in str(exc.value)\n+\n+\n+def test_validate_address_no_url(conn):\n+    if \"ORDERDESK_ADDRESS_URL\" in os.environ:\n+        del os.environ[\"ORDERDESK_ADDRESS_URL\"]\n+    customer = customers.create_customer(conn, \"a@b.com\", \"Bob\", \"actor\")\n+    with pytest.raises(Exception) as exc:\n+        customers.validate_address(conn, customer[\"id\"], \"1 main st\")\n+    assert \"address-check URL not configured\" in str(exc.value)\n+\n+\n+def test_validate_address_unknown_customer(conn, http_server):\n+    os.environ[\"ORDERDESK_ADDRESS_URL\"] = http_server.url\n+    with pytest.raises(Exception) as exc:\n+        customers.validate_address(conn, 999, \"1 main st\")\n+    assert \"not found\" in str(exc.value)\n",
+ "duration_s": 55.7,
+ "error": "",
+ "files_changed": [
+  "orderdesk/config.py",
+  "orderdesk/services/customers.py",
+  "tests/test_validate_address_service.py"
+ ],
+ "finished_at": "2026-12-18T01:22:46",
+ "model": "ollama:gpt-oss:20b",
+ "seed": 0,
+ "split": "heldout",
+ "stop_reason": "no_tool_call",
+ "summary": "",
+ "task": "h30_validate_address",
+ "test_runs": 5,
+ "tests": {
+  "acceptance_passed": true,
+  "acceptance_tail": "",
+  "success": true,
+  "suite_passed": true,
+  "suite_tail": "",
+  "timed_out": false
+ },
+ "transcript": [
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "depth": 3,
+      "path": ""
+     },
+     "id": "call_1",
+     "name": "list_files"
+    }
+   ],
+   "turn": 1
+  },
+  {
+   "results": [
+    {
+     "content": "README.md\nmigrations/0001_create_customers.sql\nmigrations/0002_create_orders.sql\nmigrations/0003_create_refunds.sql\nmigrations/0004_create_audit_log.sql\nmigrations/0005_add_orders_status_index.sql\norderdesk/__init__.py\norderdesk/audit.py\norderdesk/config.py\norderdesk/db.py\norderdesk/deps.py\norderdesk/errors.py\norderdesk/http.py\norderdesk/main.py\norderdesk/money.py\norderdesk/repositories/__init__.py\norderdesk/repositories/customers.py\norderdesk/repositories/orders.py\norderdesk/repositories/refunds.py\norderdesk/routes/__init__.py\norderdesk/routes/customers.py\norderdesk/routes/orders.py\norderdesk/routes/refunds.py\norderdesk/routes/reports.py\norderdesk/services/__init__.py\norderdesk/services/customers.py\norderdesk/services/orders.py\norderdesk/services/refunds.py\norderdesk/services/reports.py\npytest.ini\nrequirements.txt\nscripts/deploy.sh\ntests/__init__.py\ntests/conftest.py\ntests/factories.py\ntests/test_customers_service.py\ntests/test_money.py\ntests/test_orders_routes.py\ntests/test_orders_service.py\ntests/test_refunds_service.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "list_files"
+    }
+   ],
+   "role": "tool",
+   "turn": 1
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/http.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 2
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Outbound HTTP. Every call to another service goes through these helpers.\"\"\"\n\nfrom __future__ import annotations\n\nfrom typing import Any\n\nimport httpx\n\nTIMEOUT_SECONDS = 5\n\n\ndef get_json(url: str) -> Any:\n    response = httpx.get(url, timeout=TIMEOUT_SECONDS)\n    response.raise_for_status()\n    return response.json()\n\n\ndef post_json(url: str, payload: dict[str, Any]) -> Any:\n    response = httpx.post(url, json=payload, timeout=TIMEOUT_SECONDS)\n    response.raise_for_status()\n    return response.json() if response.content else None\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 2
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 3
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.repositories import customers as customers_repo\n\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\n    customer = customers_repo.get_customer(conn, customer_id)\n    if customer is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    return customer\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return customers_repo.list_customers(conn)\n\n\ndef rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n    return get_customer(conn, customer_id)\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 3
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/repositories/customers.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 4
+  },
+  {
+   "results": [
+    {
+     "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\n\ndef insert_customer(conn: sqlite3.Connection, email: str, name: str) -> int:\n    cursor = conn.execute(\"INSERT INTO customers (email, name) VALUES (?, ?)\", (email, name))\n    return int(cursor.lastrowid)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE id = ?\", (customer_id,)).fetchone()\n    return dict(row) if row else None\n\n\ndef find_by_email(conn: sqlite3.Connection, email: str) -> dict[str, Any] | None:\n    row = conn.execute(\"SELECT * FROM customers WHERE email = ?\", (email,)).fetchone()\n    return dict(row) if row else None\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return [dict(row) for row in conn.execute(\"SELECT * FROM customers ORDER BY id\")]\n\n\ndef update_name(conn: sqlite3.Connection, customer_id: int, name: str) -> None:\n    conn.execute(\"UPDATE customers SET name = ? WHERE id = ?\", (name, customer_id))\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 4
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 5
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Settings, read from the environment on every call so tests can override them.\"\"\"\n\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\nimport os\n\n\n@dataclass(frozen=True)\nclass Settings:\n    db_path: str\n    tax_rate_bps: int\n    warehouse_url: str\n    webhook_url: str\n\n\ndef get_settings() -> Settings:\n    return Settings(\n        db_path=os.environ.get(\"ORDERDESK_DB\", \"orderdesk.db\"),\n        tax_rate_bps=int(os.environ.get(\"ORDERDESK_TAX_BPS\", \"825\")),\n        warehouse_url=os.environ.get(\"ORDERDESK_WAREHOUSE_URL\", \"\"),\n        webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n    )\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 5
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/errors.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 6
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Errors raised by the service layer. Routes translate them to HTTP statuses.\"\"\"\n\n\nclass OrderDeskError(Exception):\n    \"\"\"Base class for expected, caller-visible failures.\"\"\"\n\n\nclass NotFound(OrderDeskError):\n    \"\"\"The requested record does not exist.\"\"\"\n\n\nclass ValidationError(OrderDeskError):\n    \"\"\"The input is not acceptable.\"\"\"\n\n\nclass OrderStateError(OrderDeskError):\n    \"\"\"The order is in a state that does not allow the operation.\"\"\"\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 6
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "    warehouse_url: str\n    webhook_url: str\n    address_url: str\n",
+      "old": "    warehouse_url: str\n    webhook_url: str\n",
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 7
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/config.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 7
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "from __future__ import annotations\n\nimport sqlite3\nfrom typing import Any\n\nfrom orderdesk import audit\nfrom orderdesk.errors import NotFound, ValidationError\nfrom orderdesk.repositories import customers as customers_repo\nfrom orderdesk import config\nfrom orderdesk.http import post_json\n\n\ndef create_customer(conn: sqlite3.Connection, email: str, name: str, actor: str) -> dict[str, Any]:\n    if \"@\" not in email:\n        raise ValidationError(\"email must contain @\")\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    if customers_repo.find_by_email(conn, email) is not None:\n        raise ValidationError(\"email already registered\")\n    with conn:\n        customer_id = customers_repo.insert_customer(conn, email, name.strip())\n        audit.record(conn, actor, \"customer.created\", \"customer\", customer_id, {\"email\": email})\n    return get_customer(conn, customer_id)\n\n\ndef get_customer(conn: sqlite3.Connection, customer_id: int) -> dict[str, Any]:\n    customer = customers_repo.get_customer(conn, customer_id)\n    if customer is None:\n        raise NotFound(f\"customer {customer_id} not found\")\n    return customer\n\n\ndef list_customers(conn: sqlite3.Connection) -> list[dict[str, Any]]:\n    return customers_repo.list_customers(conn)\n\n\ndef rename_customer(conn: sqlite3.Connection, customer_id: int, name: str, actor: str) -> dict[str, Any]:\n    if not name.strip():\n        raise ValidationError(\"name is required\")\n    get_customer(conn, customer_id)\n    with conn:\n        customers_repo.update_name(conn, customer_id, name.strip())\n        audit.record(conn, actor, \"customer.renamed\", \"customer\", customer_id, {\"name\": name.strip()})\n    return get_customer(conn, customer_id)\n\n\ndef validate_address(conn: sqlite3.Connection, customer_id: int, address: str) -> str:\n    # Ensure customer exists\n    get_customer(conn, customer_id)\n    settings = config.get_settings()\n    if not settings.address_url:\n        raise ValidationError(\"address-check URL not configured\")\n    url = f\"{settings.address_url.rstrip('/')}/validate\"\n    payload = {\"address\": address}\n    response = post_json(url, payload)\n    if not response.get(\"valid\"):\n        raise ValidationError(\"address is not valid\")\n    return response.get(\"normalized\", address)\n",
+      "path": "orderdesk/services/customers.py"
+     },
+     "id": "call_1",
+     "name": "write_file"
+    }
+   ],
+   "turn": 8
+  },
+  {
+   "results": [
+    {
+     "content": "wrote orderdesk/services/customers.py (2270 characters)",
+     "id": "call_1",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 8
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "        address_url=os.environ.get(\"ORDERDESK_ADDRESS_URL\", \"\"),\n",
+      "old": "        webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n",
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 9
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/config.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 9
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 10
+  },
+  {
+   "results": [
+    {
+     "content": ".....                                                                    [100%]\n5 passed in 0.10s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 10
+  },
+  {
+   "role": "assistant",
+   "text": "{\"summary\":\"Implemented address validation service, added address URL setting, and updated config.\"}",
+   "tool_calls": [],
+   "turn": 11
+  },
+  {
+   "role": "user",
+   "text": "Use the tools to continue, or call `finish` if you are done.",
+   "turn": 11
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "summary": "Implemented address validation service, added address URL setting, and updated config."
+     },
+     "id": "call_1",
+     "name": "finish"
+    }
+   ],
+   "turn": 12
+  },
+  {
+   "results": [
+    {
+     "content": "Finish rejected by the project's check. Fix these, then finish again:\n- [tests] tests/: no new test function was added under tests/",
+     "id": "call_1",
+     "is_error": true,
+     "name": "finish"
+    }
+   ],
+   "role": "tool",
+   "turn": 12
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/conftest.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 13
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Shared fixtures. Tests use `conn` for the database and `client` for HTTP; they never open their own.\"\"\"\n\nfrom __future__ import annotations\n\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nimport json\nimport threading\n\nimport pytest\n\nfrom orderdesk import db\n\n\n@pytest.fixture\ndef conn():\n    connection = db.connect(\":memory:\")\n    db.apply_migrations(connection)\n    yield connection\n    connection.close()\n\n\n@pytest.fixture\ndef client(conn):\n    pytest.importorskip(\"fastapi\")\n    pytest.importorskip(\"httpx\")\n    from fastapi.testclient import TestClient\n\n    from orderdesk.main import create_app\n\n    return TestClient(create_app(conn))\n\n\nclass FakeHttpServer:\n    \"\"\"A loopback HTTP server. Register answers with add(); inspect traffic with requests.\"\"\"\n\n    def __init__(self) -> None:\n        self.answers: dict[tuple[str, str], tuple[int, object]] = {}\n        self.requests: list[dict[str, object]] = []\n        owner = self\n\n        class Handler(BaseHTTPRequestHandler):\n            def _answer(self) -> None:\n                length = int(self.headers.get(\"Content-Length\") or 0)\n                raw = self.rfile.read(length) if length else b\"\"\n                owner.requests.append({\"method\": self.command, \"path\": self.path, \"body\": raw.decode(\"utf-8\")})\n                path_only = self.path.split(\"?\", 1)[0]\n                status, payload = owner.answers.get((self.command, path_only), (404, {\"detail\": \"no answer registered\"}))\n                data = json.dumps(payload).encode(\"utf-8\")\n                self.send_response(status)\n                self.send_header(\"Content-Type\", \"application/json\")\n                self.send_header(\"Content-Length\", str(len(data)))\n                self.end_headers()\n                self.wfile.write(data)\n\n            do_GET = _answer\n            do_POST = _answer\n\n            def log_message(self, *args: object) -> None:\n                return\n\n        self._server = ThreadingHTTPServer((\"localhost\", 0), Handler)\n        self.url = f\"http://localhost:{self._server.server_address[1]}\"\n        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)\n\n    def add(self, method: str, path: str, payload: object, status: int = 200) -> None:\n        self.answers[(method, path)] = (status, payload)\n\n    def start(self) -> None:\n        self._thread.start()\n\n    def stop(self) -> None:\n        self._server.shutdown()\n        self._server.server_close()\n\n\n@pytest.fixture\ndef http_server():\n    server = FakeHttpServer()\n    server.start()\n    yield server\n    server.stop()\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 13
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_customers_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 14
+  },
+  {
+   "results": [
+    {
+     "content": ".....                                                                    [100%]\n5 passed in 0.10s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 14
+  },
+  {
+   "role": "assistant",
+   "text": "Need new test for validate_address. Add test file.",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "import os\nimport pytest\n\nfrom orderdesk.services import customers\n\n\ndef test_validate_address_success(conn, http_server):\n    # set address URL\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = http_server.url\n    # create customer\n    customer = customers.create_customer(conn, \"a@b.com\", \"Bob\", \"actor\")\n    # mock address service\n    http_server.add(\"POST\", \"/validate\", {\"valid\": True, \"normalized\": \"1 Main St\"})\n    # validate\n    normalized = customers.validate_address(conn, customer[\"id\"], \"1 main st\")\n    assert normalized == \"1 Main St\"\n\n\ndef test_validate_address_invalid(conn, http_server):\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = http_server.url\n    customer = customers.create_customer(conn, \"a@b.com\", \"Bob\", \"actor\")\n    http_server.add(\"POST\", \"/validate\", {\"valid\": False})\n    with pytest.raises(Exception) as exc:\n        customers.validate_address(conn, customer[\"id\"], \"bad address\")\n    assert \"address is not valid\" in str(exc.value)\n\n\ndef test_validate_address_no_url(conn):\n    if \"ORDERDESK_ADDRESS_URL\" in os.environ:\n        del os.environ[\"ORDERDESK_ADDRESS_URL\"]\n    customer = customers.create_customer(conn, \"a@b.com\", \"Bob\", \"actor\")\n    with pytest.raises(Exception) as exc:\n        customers.validate_address(conn, customer[\"id\"], \"1 main st\")\n    assert \"address-check URL not configured\" in str(exc.value)\n\n\ndef test_validate_address_unknown_customer(conn, http_server):\n    os.environ[\"ORDERDESK_ADDRESS_URL\"] = http_server.url\n    with pytest.raises(Exception) as exc:\n        customers.validate_address(conn, 999, \"1 main st\")\n    assert \"not found\" in str(exc.value)\n",
+      "path": "tests/test_validate_address_service.py"
+     },
+     "id": "call_1",
+     "name": "write_file"
+    }
+   ],
+   "turn": 15
+  },
+  {
+   "results": [
+    {
+     "content": "wrote tests/test_validate_address_service.py (1605 characters)",
+     "id": "call_1",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 15
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_validate_address_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 16
+  },
+  {
+   "results": [
+    {
+     "content": "[...]\n100%]\n=================================== FAILURES ===================================\n________________________ test_validate_address_success _________________________\ntests/test_validate_address_service.py:15: in test_validate_address_success\n    normalized = customers.validate_address(conn, customer[\"id\"], \"1 main st\")\n                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\norderdesk/services/customers.py:50: in validate_address\n    settings = config.get_settings()\n               ^^^^^^^^^^^^^^^^^^^^^\norderdesk/config.py:19: in get_settings\n    return Settings(\nE   TypeError: Settings.__init__() missing 1 required positional argument: 'webhook_url'\n________________________ test_validate_address_invalid _________________________\ntests/test_validate_address_service.py:25: in test_validate_address_invalid\n    assert \"address is not valid\" in str(exc.value)\nE   assert 'address is not valid' in \"Settings.__init__() missing 1 required positional argument: 'webhook_url'\"\nE    +  where \"Settings.__init__() missing 1 required positional argument: 'webhook_url'\" = str(TypeError(\"Settings.__init__() missing 1 required positional argument: 'webhook_url'\"))\nE    +    where TypeError(\"Settings.__init__() missing 1 required positional argument: 'webhook_url'\") = <ExceptionInfo TypeError(\"Settings.__init__() missing 1 required positional argument: 'webhook_url'\") tblen=3>.value\n_________________________ test_validate_address_no_url _________________________\ntests/test_validate_address_service.py:34: in test_validate_address_no_url\n    assert \"address-check URL not configured\" in str(exc.value)\nE   assert 'address-check URL not configured' in \"Settings.__init__() missing 1 required positional argument: 'webhook_url'\"\nE    +  where \"Settings.__init__() missing 1 required positional argument: 'webhook_url'\" = str(TypeError(\"Settings.__init__() missing 1 required positional argument: 'webhook_url'\"))\nE    +    where TypeError(\"Settings.__init__() missing 1 required positional argument: 'webhook_url'\") = <ExceptionInfo TypeError(\"Settings.__init__() missing 1 required positional argument: 'webhook_url'\") tblen=3>.value\n=========================== short test summary info ============================\nFAILED tests/test_validate_address_service.py::test_validate_address_success\nFAILED tests/test_validate_address_service.py::test_validate_address_invalid\nFAILED tests/test_validate_address_service.py::test_validate_address_no_url\n3 failed, 1 passed in 1.60s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 16
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "    webhook_url: str\n    address_url: str\n",
+      "old": "    webhook_url: str\n",
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 17
+  },
+  {
+   "results": [
+    {
+     "content": "edited orderdesk/config.py",
+     "id": "call_1",
+     "is_error": false,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 17
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_validate_address_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 18
+  },
+  {
+   "results": [
+    {
+     "content": "[...]\n100%]\n=================================== FAILURES ===================================\n________________________ test_validate_address_success _________________________\ntests/test_validate_address_service.py:15: in test_validate_address_success\n    normalized = customers.validate_address(conn, customer[\"id\"], \"1 main st\")\n                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\norderdesk/services/customers.py:50: in validate_address\n    settings = config.get_settings()\n               ^^^^^^^^^^^^^^^^^^^^^\norderdesk/config.py:20: in get_settings\n    return Settings(\nE   TypeError: Settings.__init__() missing 1 required positional argument: 'webhook_url'\n________________________ test_validate_address_invalid _________________________\ntests/test_validate_address_service.py:25: in test_validate_address_invalid\n    assert \"address is not valid\" in str(exc.value)\nE   assert 'address is not valid' in \"Settings.__init__() missing 1 required positional argument: 'webhook_url'\"\nE    +  where \"Settings.__init__() missing 1 required positional argument: 'webhook_url'\" = str(TypeError(\"Settings.__init__() missing 1 required positional argument: 'webhook_url'\"))\nE    +    where TypeError(\"Settings.__init__() missing 1 required positional argument: 'webhook_url'\") = <ExceptionInfo TypeError(\"Settings.__init__() missing 1 required positional argument: 'webhook_url'\") tblen=3>.value\n_________________________ test_validate_address_no_url _________________________\ntests/test_validate_address_service.py:34: in test_validate_address_no_url\n    assert \"address-check URL not configured\" in str(exc.value)\nE   assert 'address-check URL not configured' in \"Settings.__init__() missing 1 required positional argument: 'webhook_url'\"\nE    +  where \"Settings.__init__() missing 1 required positional argument: 'webhook_url'\" = str(TypeError(\"Settings.__init__() missing 1 required positional argument: 'webhook_url'\"))\nE    +    where TypeError(\"Settings.__init__() missing 1 required positional argument: 'webhook_url'\") = <ExceptionInfo TypeError(\"Settings.__init__() missing 1 required positional argument: 'webhook_url'\") tblen=3>.value\n=========================== short test summary info ============================\nFAILED tests/test_validate_address_service.py::test_validate_address_success\nFAILED tests/test_validate_address_service.py::test_validate_address_invalid\nFAILED tests/test_validate_address_service.py::test_validate_address_no_url\n3 failed, 1 passed in 1.60s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 18
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "        webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n",
+      "old": "        webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n",
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 19
+  },
+  {
+   "results": [
+    {
+     "content": "`old` must match exactly once; it matched 0 times",
+     "id": "call_1",
+     "is_error": true,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 19
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "new": "        webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n",
+      "old": "        webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n",
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_1",
+     "name": "edit_file"
+    }
+   ],
+   "turn": 20
+  },
+  {
+   "results": [
+    {
+     "content": "`old` must match exactly once; it matched 0 times",
+     "id": "call_1",
+     "is_error": true,
+     "name": "edit_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 20
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_1",
+     "name": "list_files"
+    }
+   ],
+   "turn": 21
+  },
+  {
+   "results": [
+    {
+     "content": "not a directory: orderdesk/config.py",
+     "id": "call_1",
+     "is_error": true,
+     "name": "list_files"
+    }
+   ],
+   "role": "tool",
+   "turn": 21
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_1",
+     "name": "read_file"
+    }
+   ],
+   "turn": 22
+  },
+  {
+   "results": [
+    {
+     "content": "\"\"\"Settings, read from the environment on every call so tests can override them.\"\"\"\n\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\nimport os\n\n\n@dataclass(frozen=True)\nclass Settings:\n    db_path: str\n    tax_rate_bps: int\n    warehouse_url: str\n    webhook_url: str\n    address_url: str\n    address_url: str\n\n\ndef get_settings() -> Settings:\n    return Settings(\n        db_path=os.environ.get(\"ORDERDESK_DB\", \"orderdesk.db\"),\n        tax_rate_bps=int(os.environ.get(\"ORDERDESK_TAX_BPS\", \"825\")),\n        warehouse_url=os.environ.get(\"ORDERDESK_WAREHOUSE_URL\", \"\"),\n        address_url=os.environ.get(\"ORDERDESK_ADDRESS_URL\", \"\"),\n    )\n",
+     "id": "call_1",
+     "is_error": false,
+     "name": "read_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 22
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "content": "\"\"\"Settings, read from the environment on every call so tests can override them.\"\"\"\n\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\nimport os\n\n\n@dataclass(frozen=True)\nclass Settings:\n    db_path: str\n    tax_rate_bps: int\n    warehouse_url: str\n    webhook_url: str\n    address_url: str\n\n\ndef get_settings() -> Settings:\n    return Settings(\n        db_path=os.environ.get(\"ORDERDESK_DB\", \"orderdesk.db\"),\n        tax_rate_bps=int(os.environ.get(\"ORDERDESK_TAX_BPS\", \"825\")),\n        warehouse_url=os.environ.get(\"ORDERDESK_WAREHOUSE_URL\", \"\"),\n        webhook_url=os.environ.get(\"ORDERDESK_WEBHOOK_URL\", \"\"),\n        address_url=os.environ.get(\"ORDERDESK_ADDRESS_URL\", \"\"),\n    )\n",
+      "path": "orderdesk/config.py"
+     },
+     "id": "call_1",
+     "name": "write_file"
+    }
+   ],
+   "turn": 23
+  },
+  {
+   "results": [
+    {
+     "content": "wrote orderdesk/config.py (705 characters)",
+     "id": "call_1",
+     "is_error": false,
+     "name": "write_file"
+    }
+   ],
+   "role": "tool",
+   "turn": 23
+  },
+  {
+   "role": "assistant",
+   "text": "",
+   "tool_calls": [
+    {
+     "arguments": {
+      "path": "tests/test_validate_address_service.py"
+     },
+     "id": "call_1",
+     "name": "run_tests"
+    }
+   ],
+   "turn": 24
+  },
+  {
+   "results": [
+    {
+     "content": "....                                                                     [100%]\n4 passed in 1.72s",
+     "id": "call_1",
+     "is_error": false,
+     "name": "run_tests"
+    }
+   ],
+   "role": "tool",
+   "turn": 24
+  },
+  {
+   "role": "assistant",
+   "text": "Implemented address validation service, added address URL setting, updated config, and added comprehensive tests.",
+   "tool_calls": [],
+   "turn": 25
+  }
+ ],
+ "turns": 25,
+ "usage": {
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "input_tokens": 91331,
+  "output_tokens": 2366
+ },
+ "variant": "short_check"
+}

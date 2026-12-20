@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-instructions-ablation"
+version = "0.1.0"
+description = "Measure which lines of a coding agent's written instructions change its behaviour: the same tasks with and without each piece of guidance, with convention checks over the diff and bootstrap intervals."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Plerity, Inc." }]
+requires-python = ">=3.10"
+keywords = ["llm", "coding-agents", "evaluation", "ablation", "developer-enablement", "instructions"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Quality Assurance",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+eval = ["fastapi", "httpx", "requests", "pytest>=7"]
+test = ["pytest>=7", "setuptools>=77"]  # setuptools is needed by the test that builds a wheel
+
+[project.scripts]
+aia = "agent_ablation.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/plerity/agent-instructions-ablation"
+Issues = "https://github.com/plerity/agent-instructions-ablation/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+agent_ablation = ["py.typed", "data/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
