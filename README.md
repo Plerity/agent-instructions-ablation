@@ -1,5 +1,9 @@
 # agent-instructions-ablation
 
+- **What it is for:** Testing whether the lines of a coding agent's written instructions change what it does: the same tasks with and without each piece of guidance, each diff checked for six conventions by static code checks.
+- **Who would use it:** Teams who want to test whether their own instructions change an agent's behaviour; the conventions here are the author's, and the workshop folder is for replacing them with yours.
+- **Headline result:** On 40 tasks in a synthetic order service, one run per task and variant, Claude Haiku 5.5 followed 93% of the conventions with no guidance and 100% with a short file. gpt-oss 20B added a new test in 0 of 40 runs with no guidance, the long file or the short file. A check in the agent loop, which applies the grader's own rules, raised the share of runs with a new test to 65%, but tasks passed fell from 53% to 33% at the 24-turn limit, a drop whose interval includes zero; a 48-turn rerun found 63% against 38%, a drop whose interval excludes zero.
+
 Measures which lines of a coding agent's written instructions change what it does: the same tasks with and
 without each piece of guidance, with the diffs checked by code. Python 3.10+; the harness has no runtime
 dependencies.
